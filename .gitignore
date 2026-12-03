@@ -6,6 +6,7 @@ node_modules/
 # Expo / React Native
 .expo/
 dist/
+!packages/shared/dist/
 web-build/
 expo-env.d.ts
 *.jks

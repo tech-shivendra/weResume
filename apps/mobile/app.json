@@ -7,10 +7,6 @@
     "scheme": "nova",
     "userInterfaceStyle": "light",
     "backgroundColor": "#f7f2e9",
-    "splash": {
-      "backgroundColor": "#f7f2e9",
-      "resizeMode": "contain"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.nova.careerintelligence"
