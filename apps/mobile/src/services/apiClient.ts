@@ -1,0 +1,221 @@
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
+
+function resolveApiBaseUrl(): string {
+  const configured = process.env.EXPO_PUBLIC_API_URL;
+  if (configured) return configured.replace(/\/$/, "");
+  // Android emulator maps localhost to 10.0.2.2
+  if (Platform.OS === "android" && !Constants.isDevice) {
+    return "http://10.0.2.2:4000/api/v1";
+  }
+  return "http://localhost:4000/api/v1";
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit & { skipAuth?: boolean } = {},
+): Promise<T> {
+  const token = useAuthStore.getState().accessToken;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+    ...((options.headers as Record<string, string> | undefined) ?? {}),
+  };
+
+  if (!options.skipAuth && token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
+  });
+
+  if (res.status === 401 && !options.skipAuth) {
+    await useAuthStore.getState().clearSession();
+  }
+
+  const text = await res.text();
+  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      String(data.error ?? "Request failed"),
+      typeof data.code === "string" ? data.code : undefined,
+    );
+  }
+
+  return data as T;
+}
+
+export const novaApi = {
+  requestEmailOtp: (email: string, fullName?: string) =>
+    apiRequest<{ sent: boolean; mode: string; message: string; devCode?: string }>("/auth/email/request-otp", {
+      method: "POST",
+      skipAuth: true,
+      body: JSON.stringify({ email, fullName }),
+    }),
+
+  verifyEmailOtp: (email: string, code: string, fullName?: string) =>
+    apiRequest<{ accessToken: string; user: MobileUserProfile }>("/auth/email/verify-otp", {
+      method: "POST",
+      skipAuth: true,
+      body: JSON.stringify({ email, code, fullName }),
+    }),
+
+  startLinkedInAuth: (redirectTo: string) =>
+    apiRequest<{ authorizationUrl: string }>(`/auth/linkedin/start?redirect_to=${encodeURIComponent(redirectTo)}`, {
+      skipAuth: true,
+    }),
+
+  signOut: () => apiRequest<{ signedOut: boolean }>("/auth/signout", { method: "POST" }),
+
+  getMe: () => apiRequest<{ profile: MobileUserProfile; preferences: Record<string, unknown> }>("/me"),
+
+  updateProfile: (patch: {
+    fullName?: string;
+    headline?: string;
+    onboardingStep?: number;
+    onboardingCompleted?: boolean;
+  }) => apiRequest<{ profile: MobileUserProfile }>("/me", { method: "PATCH", body: JSON.stringify(patch) }),
+
+  updatePreferences: (patch: Record<string, unknown>) =>
+    apiRequest<{ preferences: Record<string, unknown> }>("/me/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+
+  getDashboard: () => apiRequest<Record<string, any>>("/dashboard"),
+
+  getCareerProfile: () => apiRequest<Record<string, any>>("/career-profile"),
+
+  addProject: (input: Record<string, unknown>) =>
+    apiRequest("/career-profile/projects", { method: "POST", body: JSON.stringify(input) }),
+
+  addExperience: (input: Record<string, unknown>) =>
+    apiRequest("/career-profile/experiences", { method: "POST", body: JSON.stringify(input) }),
+
+  addEducation: (input: Record<string, unknown>) =>
+    apiRequest("/career-profile/education", { method: "POST", body: JSON.stringify(input) }),
+
+  addSkill: (input: { name: string; level: string }) =>
+    apiRequest("/career-profile/skills", { method: "POST", body: JSON.stringify(input) }),
+
+  getIntegrations: () => apiRequest<{ integrations: Array<Record<string, any>> }>("/integrations"),
+
+  connectIntegration: (provider: string, body: Record<string, unknown>) =>
+    apiRequest<Record<string, any>>(`/integrations/${provider}/connect`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  syncAccount: (accountId: string) =>
+    apiRequest<Record<string, any>>(`/integrations/${accountId}/sync`, { method: "POST" }),
+
+  disconnectAccount: (accountId: string) =>
+    apiRequest<Record<string, any>>(`/integrations/${accountId}`, { method: "DELETE" }),
+
+  getResumes: () => apiRequest<{ resumes: Array<Record<string, any>> }>("/resumes"),
+
+  generateResume: (body?: { title?: string; targetRole?: string }) =>
+    apiRequest<{ resume: Record<string, any>; version: Record<string, any> }>("/resumes/generate", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+
+  getResumeDetail: (id: string) =>
+    apiRequest<{ resume: Record<string, any>; versions: Array<Record<string, any>>; suggestions: Array<Record<string, any>> }>(
+      `/resumes/${id}`,
+    ),
+
+  createResumeVersion: (id: string, body: Record<string, unknown>) =>
+    apiRequest<{ resume: Record<string, any>; version: Record<string, any> }>(`/resumes/${id}/versions`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  resolveSuggestion: (resumeId: string, suggestionId: string, body: { action: "accept" | "edit" | "reject"; editedText?: string }) =>
+    apiRequest<Record<string, any>>(`/resumes/${resumeId}/suggestions/${suggestionId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  analyzeAts: (body: { resumeVersionId?: string; resumeText?: string; jobTitle?: string; jobDescription: string }) =>
+    apiRequest<{ analysis: Record<string, any> }>("/ats/analyze", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  getAtsHistory: () => apiRequest<{ analyses: Array<Record<string, any>> }>("/ats/analyses"),
+
+  getInsights: () => apiRequest<Record<string, any>>("/insights"),
+
+  generateRoadmap: (planType: "7_day" | "30_day" | "project" | "interview") =>
+    apiRequest<{ roadmap: Record<string, any> }>("/insights/roadmap", {
+      method: "POST",
+      body: JSON.stringify({ planType }),
+    }),
+
+  toggleRoadmapTask: (taskId: string, completed: boolean) =>
+    apiRequest(`/insights/roadmap/tasks/${taskId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ completed }),
+    }),
+
+  getJobs: (params?: { q?: string; workMode?: string; employmentType?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set("q", params.q);
+    if (params?.workMode) qs.set("workMode", params.workMode);
+    if (params?.employmentType) qs.set("employmentType", params.employmentType);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<Record<string, any>>(`/jobs${suffix}`);
+  },
+
+  submitJob: (body: Record<string, unknown>) =>
+    apiRequest<{ job: Record<string, any> }>("/jobs/submit", { method: "POST", body: JSON.stringify(body) }),
+
+  toggleSaveJob: (jobId: string, save: boolean) =>
+    apiRequest(`/jobs/${jobId}/save`, { method: save ? "POST" : "DELETE" }),
+
+  getConversations: () => apiRequest<{ conversations: Array<Record<string, any>> }>("/ai/conversations"),
+
+  createConversation: (title?: string) =>
+    apiRequest<{ conversation: Record<string, any> }>("/ai/conversations", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    }),
+
+  getConversation: (id: string) =>
+    apiRequest<{ conversation: Record<string, any>; messages: Array<Record<string, any>> }>(`/ai/conversations/${id}`),
+
+  deleteConversation: (id: string) =>
+    apiRequest(`/ai/conversations/${id}`, { method: "DELETE" }),
+
+  sendMessage: (conversationId: string, content: string) =>
+    apiRequest<{ message: Record<string, any>; disclaimer: string }>(`/ai/conversations/${conversationId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    }),
+
+  exportPrivacyData: () => apiRequest<Record<string, any>>("/privacy/export"),
+
+  deleteAccount: () =>
+    apiRequest<{ deleted: boolean }>("/privacy/delete-account", {
+      method: "POST",
+      body: JSON.stringify({ confirm: true }),
+    }),
+};

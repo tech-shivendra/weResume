@@ -1,0 +1,336 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Print from "expo-print";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import * as Sharing from "expo-sharing";
+import React, { useState } from "react";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { FilterPill, PrimaryButton } from "../src/components/NovaButtons";
+import { NovaCard, NovaEyebrow } from "../src/components/NovaCard";
+import { NovaScreen } from "../src/components/NovaScreen";
+import { novaApi } from "../src/services/apiClient";
+import { novaColors, novaFonts } from "../src/theme/tokens";
+
+function buildPrintableHtml(content: Record<string, any>): string {
+  const esc = (v: unknown) =>
+    String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { font-family: Helvetica, Arial, sans-serif; color: #251923; padding: 32px; line-height: 1.45; }
+      h1 { margin: 0; font-size: 22px; letter-spacing: 0.8px; }
+      .role { color: #e96858; font-weight: 600; font-size: 13px; margin: 4px 0; }
+      .meta { color: #756d68; font-size: 11px; margin-bottom: 14px; }
+      hr { border: none; border-top: 1px solid #ded5c9; margin: 14px 0; }
+      h2 { font-size: 11px; letter-spacing: 0.7px; margin: 14px 0 6px; }
+      p, li { font-size: 11px; color: #3a3238; margin: 2px 0; }
+      .item-title { font-weight: 600; font-size: 11.5px; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <h1>${esc(content.header?.fullName).toUpperCase()}</h1>
+    <div class="role">${esc(content.header?.headline)}</div>
+    <div class="meta">${[content.header?.email, content.header?.location].filter(Boolean).map(esc).join("  ·  ")}</div>
+    <hr />
+    <h2>PROFESSIONAL SUMMARY</h2>
+    <p>${esc(content.summary)}</p>
+    ${
+      content.experiences?.length
+        ? `<h2>EXPERIENCE</h2>${content.experiences
+            .map(
+              (e: any) =>
+                `<div class="item-title">${esc(e.title)} · ${esc(e.company)}</div><p>${(e.bullets || []).map(esc).join(" ")}</p>`,
+            )
+            .join("")}`
+        : ""
+    }
+    ${
+      content.projects?.length
+        ? `<h2>PROJECTS</h2>${content.projects
+            .map(
+              (p: any) =>
+                `<div class="item-title">${esc(p.title)} · ${(p.techStack || []).map(esc).join(", ")}</div><p>${(p.bullets || []).map(esc).join(" ")}</p>`,
+            )
+            .join("")}`
+        : ""
+    }
+    <h2>TECHNICAL SKILLS</h2>
+    <p>${(content.skills || []).map((s: any) => esc(s.name)).join(" · ")}</p>
+    ${
+      content.education?.length
+        ? `<h2>EDUCATION</h2>${content.education
+            .map((ed: any) => `<div class="item-title">${esc(ed.degree)}</div><p>${esc(ed.institution)}</p>`)
+            .join("")}`
+        : ""
+    }
+  </body>
+</html>`;
+}
+
+export default function ResumePreviewScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ resumeId?: string }>();
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const resumesQuery = useQuery({
+    queryKey: ["resumes"],
+    queryFn: novaApi.getResumes,
+  });
+
+  const resumeId = params.resumeId || resumesQuery.data?.resumes?.[0]?.id;
+
+  const detailQuery = useQuery({
+    queryKey: ["resume-detail", resumeId],
+    queryFn: () => novaApi.getResumeDetail(resumeId!),
+    enabled: Boolean(resumeId),
+  });
+
+  const resume = detailQuery.data?.resume;
+  const versions = detailQuery.data?.versions ?? [];
+  const suggestions = (detailQuery.data?.suggestions ?? []).filter((s) => s.status === "pending");
+  const activeVersion =
+    versions.find((v) => v.id === (selectedVersionId || resume?.activeVersionId)) ?? versions[0];
+
+  async function handleExportPdf() {
+    if (!activeVersion) return;
+    setExporting(true);
+    try {
+      const html = buildPrintableHtml(activeVersion.content);
+      const { uri } = await Print.printToFileAsync({ html });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export Nova Resume PDF" });
+      } else {
+        Alert.alert("PDF Ready", `Saved resume PDF to ${uri}`);
+      }
+    } catch {
+      Alert.alert("Export failed", "Could not generate PDF on this device.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleApproveSuggestion(suggestionId: string) {
+    if (!resume) return;
+    await novaApi.resolveSuggestion(resume.id, suggestionId, { action: "accept" });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["resume-detail", resume.id] }),
+      queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+    ]);
+  }
+
+  if (resumesQuery.isLoading || detailQuery.isLoading) {
+    return (
+      <NovaScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={novaColors.accent} size="large" />
+      </NovaScreen>
+    );
+  }
+
+  if (!resume || !activeVersion) {
+    return (
+      <NovaScreen>
+        <Pressable onPress={() => router.back()}>
+          <Text style={styles.accentLink}>‹  Back</Text>
+        </Pressable>
+        <NovaCard>
+          <Text style={styles.docName}>No resume created yet</Text>
+          <Text style={styles.docBody}>Generate a resume from the Resume tab first.</Text>
+        </NovaCard>
+      </NovaScreen>
+    );
+  }
+
+  const c = activeVersion.content as Record<string, any>;
+
+  return (
+    <NovaScreen>
+      <Pressable onPress={() => router.back()}>
+        <Text style={styles.accentLink}>‹  Back</Text>
+      </Pressable>
+
+      <View style={styles.headerRow}>
+        <Text style={styles.pageTitle}>Resume preview</Text>
+        <Pressable onPress={handleExportPdf} disabled={exporting}>
+          <Text style={styles.pdfBtn}>{exporting ? "Exporting…" : "PDF  ↗"}</Text>
+        </Pressable>
+      </View>
+
+      <Text style={styles.subtitle}>
+        {activeVersion.targetRole} · Version {String(activeVersion.versionNumber).padStart(2, "0")} ({activeVersion.approvalState})
+      </Text>
+
+      {versions.length > 1 ? (
+        <View style={styles.versionRow}>
+          {versions.map((v) => (
+            <FilterPill
+              key={v.id}
+              label={`v${String(v.versionNumber).padStart(2, "0")}`}
+              active={v.id === activeVersion.id}
+              onPress={() => setSelectedVersionId(v.id)}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {/* Resume Document Card matching Figma 3:74 */}
+      <NovaCard>
+        <Text style={styles.docName}>{(c.header?.fullName || "NOVA CANDIDATE").toUpperCase()}</Text>
+        <Text style={styles.docRole}>{c.header?.headline || activeVersion.targetRole}</Text>
+        <Text style={styles.docMeta}>
+          {[c.header?.email, c.header?.location, ...(c.header?.links ?? []).map((l: any) => l.label)]
+            .filter(Boolean)
+            .join("  ·  ")}
+        </Text>
+
+        <View style={styles.divider} />
+
+        <Text style={styles.docHeading}>PROFESSIONAL SUMMARY</Text>
+        <Text style={styles.docBody}>{c.summary}</Text>
+
+        {c.experiences?.length ? (
+          <>
+            <Text style={styles.docHeading}>EXPERIENCE</Text>
+            {c.experiences.map((exp: any, i: number) => (
+              <View key={exp.id ?? i} style={styles.itemBlock}>
+                <Text style={styles.docItemTitle}>{`${exp.title}  ·  ${exp.company}`}</Text>
+                <Text style={styles.docBody}>{(exp.bullets ?? []).join(" ")}</Text>
+              </View>
+            ))}
+          </>
+        ) : null}
+
+        {c.projects?.length ? (
+          <>
+            <Text style={styles.docHeading}>PROJECTS</Text>
+            {c.projects.map((p: any, i: number) => (
+              <View key={p.id ?? i} style={styles.itemBlock}>
+                <Text style={styles.docItemTitle}>
+                  {`${p.title}${p.techStack?.length ? `  ·  ${p.techStack.join(", ")}` : ""}`}
+                </Text>
+                <Text style={styles.docBody}>{(p.bullets ?? []).join(" ")}</Text>
+              </View>
+            ))}
+          </>
+        ) : null}
+
+        {c.skills?.length ? (
+          <>
+            <Text style={styles.docHeading}>TECHNICAL SKILLS</Text>
+            <Text style={styles.docBody}>{c.skills.map((s: any) => s.name).join(" · ")}</Text>
+          </>
+        ) : null}
+
+        {c.education?.length ? (
+          <>
+            <Text style={styles.docHeading}>EDUCATION</Text>
+            {c.education.map((ed: any, i: number) => (
+              <View key={ed.id ?? i} style={styles.itemBlock}>
+                <Text style={styles.docItemTitle}>
+                  {ed.degree}{ed.fieldOfStudy ? ` · ${ed.fieldOfStudy}` : ""}
+                </Text>
+                <Text style={styles.docBody}>
+                  {ed.institution}{ed.endYear ? ` · ${ed.endYear}` : ""}
+                </Text>
+              </View>
+            ))}
+          </>
+        ) : null}
+      </NovaCard>
+
+      {suggestions.length > 0 ? (
+        <NovaCard>
+          <NovaEyebrow>PENDING APPROVAL</NovaEyebrow>
+          <Text style={styles.docItemTitle}>{suggestions[0]!.title}</Text>
+          <Text style={styles.docBody}>
+            Evidence: {suggestions[0]!.sourceLabel}
+          </Text>
+          <PrimaryButton
+            title="Approve & save new version"
+            onPress={() => void handleApproveSuggestion(suggestions[0]!.id)}
+          />
+        </NovaCard>
+      ) : null}
+    </NovaScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  center: { alignItems: "center", justifyContent: "center" },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  pageTitle: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 25,
+    color: novaColors.textPrimary,
+  },
+  pdfBtn: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 12,
+    color: novaColors.accent,
+  },
+  subtitle: {
+    fontFamily: novaFonts.regular,
+    fontSize: 11.5,
+    color: novaColors.textSecondary,
+  },
+  accentLink: {
+    fontFamily: novaFonts.medium,
+    fontSize: 12,
+    color: novaColors.accent,
+  },
+  versionRow: {
+    flexDirection: "row",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  docName: {
+    fontFamily: novaFonts.bold,
+    fontSize: 19,
+    color: novaColors.textPrimary,
+  },
+  docRole: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 11.5,
+    color: novaColors.accent,
+  },
+  docMeta: {
+    fontFamily: novaFonts.regular,
+    fontSize: 9.5,
+    color: novaColors.textSecondary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: novaColors.border,
+    marginVertical: 4,
+  },
+  docHeading: {
+    fontFamily: novaFonts.bold,
+    fontSize: 10,
+    color: novaColors.textPrimary,
+    marginTop: 4,
+  },
+  itemBlock: {
+    gap: 2,
+  },
+  docItemTitle: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 11.5,
+    color: novaColors.textPrimary,
+  },
+  docBody: {
+    fontFamily: novaFonts.regular,
+    fontSize: 10,
+    lineHeight: 15,
+    color: novaColors.textSecondary,
+  },
+});

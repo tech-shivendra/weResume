@@ -1,0 +1,19 @@
+project_id = "nova-app"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "nova://"
+additional_redirect_urls = ["nova://auth/callback", "http://localhost:8081"]
+jwt_expiry = 3600
+enable_signup = true

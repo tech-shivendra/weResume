@@ -1,0 +1,106 @@
+import React from "react";
+import {
+  ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { figmaImages } from "../assets/figmaAssets";
+import { novaColors, novaSpacing } from "../theme/tokens";
+
+interface NovaScreenProps {
+  children: React.ReactNode;
+  scroll?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  contentStyle?: StyleProp<ViewStyle>;
+  bottomPadding?: number;
+}
+
+export function NovaScreen({
+  children,
+  scroll = true,
+  refreshing = false,
+  onRefresh,
+  contentStyle,
+  bottomPadding = 28,
+}: NovaScreenProps) {
+  return (
+    <View style={styles.root}>
+      <ImageBackground
+        source={figmaImages.ambientBackground}
+        style={styles.ambientBg}
+        imageStyle={styles.ambientImage}
+        resizeMode="cover"
+      />
+      <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          {scroll ? (
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPadding }, contentStyle]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              refreshControl={
+                onRefresh ? (
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={onRefresh}
+                    tintColor={novaColors.accent}
+                  />
+                ) : undefined
+              }
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={[styles.flex, styles.nonScrollContent, contentStyle]}>{children}</View>
+          )}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: novaColors.background,
+  },
+  ambientBg: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    opacity: 0.24,
+  },
+  ambientImage: {
+    width: "100%",
+    height: "100%",
+  },
+  safeArea: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: novaSpacing.screenHorizontal,
+    paddingTop: novaSpacing.screenTop,
+    gap: novaSpacing.sectionGap,
+  },
+  nonScrollContent: {
+    paddingHorizontal: novaSpacing.screenHorizontal,
+    paddingTop: novaSpacing.screenTop,
+  },
+});

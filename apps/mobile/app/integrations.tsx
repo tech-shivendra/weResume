@@ -1,0 +1,351 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import React, { useState } from "react";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { IntegrationsHubIllustration } from "../src/components/IntegrationsHubIllustration";
+import { PlatformMark, PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
+import { NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
+import { NovaScreen } from "../src/components/NovaScreen";
+import { ApiError, novaApi } from "../src/services/apiClient";
+import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
+
+export default function IntegrationsScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [selected, setSelected] = useState<Record<string, any> | null>(null);
+  const [handleOrUrl, setHandleOrUrl] = useState("");
+  const [solvedCount, setSolvedCount] = useState("");
+  const [rating, setRating] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const { data, isLoading, refetch, isRefetching } = useQuery({
+    queryKey: ["integrations"],
+    queryFn: novaApi.getIntegrations,
+  });
+
+  function openConnectModal(item: Record<string, any>) {
+    setSelected(item);
+    setHandleOrUrl(item.account?.usernameOrUrl ?? "");
+    setSolvedCount("");
+    setRating("");
+    setErrorMsg(null);
+  }
+
+  async function handleConnect(forcePublicGitHub = false) {
+    if (!selected) return;
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      const payload: Record<string, unknown> = {
+        handleOrUrl: handleOrUrl.trim() || undefined,
+      };
+      if (forcePublicGitHub) {
+        payload.authMode = "public_handle";
+      }
+      if (!selected.supportsLiveSync && (solvedCount.trim() || rating.trim())) {
+        payload.manualStats = {
+          ...(solvedCount.trim() ? { solvedCount: Number(solvedCount) } : {}),
+          ...(rating.trim() ? { rating: Number(rating) } : {}),
+        };
+      }
+
+      const res = await novaApi.connectIntegration(selected.provider, payload);
+      if (res.requiresRedirect && res.authorizationUrl) {
+        await WebBrowser.openAuthSessionAsync(res.authorizationUrl);
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+      ]);
+      setSelected(null);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Connection failed. Check your input and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const integrations = data?.integrations ?? [];
+
+  return (
+    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+      <Pressable onPress={() => router.back()}>
+        <Text style={styles.backLink}>‹  Back</Text>
+      </Pressable>
+
+      <NovaHeadline>Bring your tools together</NovaHeadline>
+      <NovaSubtitle>Connect once. See everything in your profile.</NovaSubtitle>
+
+      <IntegrationsHubIllustration />
+
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Explore apps</Text>
+        <NovaEyebrow>{`${integrations.length || 8} AVAILABLE`}</NovaEyebrow>
+      </View>
+
+      {isLoading ? (
+        <ActivityIndicator color={novaColors.accent} />
+      ) : (
+        <View style={styles.grid}>
+          {integrations.map((item) => {
+            const status = item.account?.status as string | undefined;
+            const isConnected = status === "connected";
+            const isPending = status === "pending";
+            return (
+              <Pressable
+                key={item.provider}
+                onPress={() => openConnectModal(item)}
+                style={styles.appCard}
+              >
+                <PlatformMark provider={item.provider} size={38} />
+                <View style={styles.appDetails}>
+                  <Text style={styles.appName} numberOfLines={1}>
+                    {item.displayName}
+                  </Text>
+                  <View
+                    style={[
+                      styles.actionPill,
+                      isConnected
+                        ? styles.pillConnected
+                        : isPending
+                          ? styles.pillPending
+                          : styles.pillDefault,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.actionText,
+                        isConnected
+                          ? styles.textConnected
+                          : isPending
+                            ? styles.textPending
+                            : styles.textDefault,
+                      ]}
+                    >
+                      {isConnected ? "Connected" : isPending ? "Pending" : "Connect"}
+                    </Text>
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      <Modal visible={Boolean(selected)} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            {selected ? (
+              <>
+                <View style={styles.modalHeader}>
+                  <View style={styles.modalTitleRow}>
+                    <PlatformMark provider={selected.provider} size={36} />
+                    <Text style={styles.sectionTitle}>{selected.displayName}</Text>
+                  </View>
+                  <Pressable onPress={() => setSelected(null)}>
+                    <Text style={styles.backLink}>Close</Text>
+                  </Pressable>
+                </View>
+
+                <Text style={styles.modalLabel}>Data requested</Text>
+                <Text style={styles.modalBody}>{selected.dataRequestedSummary}</Text>
+                <Text style={styles.noticeText}>{selected.permissionNotice}</Text>
+
+                <TextInput
+                  value={handleOrUrl}
+                  onChangeText={setHandleOrUrl}
+                  placeholder={selected.provider === "github" ? "GitHub username (or use OAuth below)" : selected.inputPlaceholder}
+                  placeholderTextColor={novaColors.textMuted}
+                  autoCapitalize="none"
+                  style={styles.input}
+                />
+
+                {!selected.supportsLiveSync ? (
+                  <View style={styles.optionalRow}>
+                    <TextInput
+                      value={solvedCount}
+                      onChangeText={setSolvedCount}
+                      placeholder="Confirmed solved count"
+                      placeholderTextColor={novaColors.textMuted}
+                      keyboardType="number-pad"
+                      style={[styles.input, styles.halfInput]}
+                    />
+                    <TextInput
+                      value={rating}
+                      onChangeText={setRating}
+                      placeholder="Rating (optional)"
+                      placeholderTextColor={novaColors.textMuted}
+                      keyboardType="number-pad"
+                      style={[styles.input, styles.halfInput]}
+                    />
+                  </View>
+                ) : null}
+
+                {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
+                <PrimaryButton
+                  title={
+                    selected.provider === "github"
+                      ? handleOrUrl.trim()
+                        ? "Verify & sync GitHub username"
+                        : "Authorize with GitHub OAuth"
+                      : `Connect ${selected.displayName}`
+                  }
+                  onPress={() => void handleConnect(selected.provider === "github" && Boolean(handleOrUrl.trim()))}
+                  loading={submitting}
+                />
+
+                {selected.account ? (
+                  <SecondaryButton
+                    title="Manage in Profile"
+                    onPress={() => {
+                      setSelected(null);
+                      router.push("/(tabs)/profile");
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+    </NovaScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  backLink: {
+    fontFamily: novaFonts.medium,
+    fontSize: 12.5,
+    color: novaColors.accent,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  sectionTitle: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 16,
+    color: novaColors.textPrimary,
+  },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  appCard: {
+    width: "48%",
+    backgroundColor: novaColors.surfaceCardAlt,
+    borderColor: novaColors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: novaRadii.buttonPrimary,
+    padding: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
+  appDetails: {
+    flex: 1,
+    gap: 5,
+  },
+  appName: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 12.5,
+    color: novaColors.textPrimary,
+  },
+  actionPill: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: novaRadii.actionChip,
+  },
+  pillDefault: {
+    backgroundColor: novaColors.accentSoft,
+  },
+  pillConnected: {
+    backgroundColor: novaColors.successSoft,
+  },
+  pillPending: {
+    backgroundColor: novaColors.warningSoft,
+  },
+  actionText: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 10,
+  },
+  textDefault: {
+    color: novaColors.accent,
+  },
+  textConnected: {
+    color: novaColors.success,
+  },
+  textPending: {
+    color: novaColors.warning,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(37, 25, 35, 0.45)",
+    justifyContent: "flex-end",
+  },
+  modalCard: {
+    backgroundColor: novaColors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  modalTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  modalLabel: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 12,
+    color: novaColors.textPrimary,
+  },
+  modalBody: {
+    fontFamily: novaFonts.regular,
+    fontSize: 12,
+    lineHeight: 18,
+    color: novaColors.textPrimary,
+  },
+  noticeText: {
+    fontFamily: novaFonts.regular,
+    fontSize: 11,
+    lineHeight: 16,
+    color: novaColors.textSecondary,
+  },
+  input: {
+    backgroundColor: novaColors.background,
+    borderColor: novaColors.border,
+    borderWidth: 1,
+    borderRadius: novaRadii.buttonSecondary,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontFamily: novaFonts.regular,
+    fontSize: 12.5,
+    color: novaColors.textPrimary,
+  },
+  optionalRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  halfInput: {
+    flex: 1,
+  },
+  errorText: {
+    fontFamily: novaFonts.medium,
+    fontSize: 11.5,
+    color: novaColors.danger,
+  },
+});

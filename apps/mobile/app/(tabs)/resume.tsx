@@ -1,0 +1,438 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
+import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
+import { NovaScreen } from "../../src/components/NovaScreen";
+import { ApiError, novaApi } from "../../src/services/apiClient";
+import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+
+export default function ResumeBuilderScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [summaryDraft, setSummaryDraft] = useState("");
+  const [changeNote, setChangeNote] = useState("Updated summary & section details");
+  const [addItemType, setAddItemType] = useState<"experience" | "project" | "education" | "skill" | null>(null);
+  const [field1, setField1] = useState("");
+  const [field2, setField2] = useState("");
+  const [field3, setField3] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const { data, isLoading, refetch, isRefetching } = useQuery({
+    queryKey: ["resumes"],
+    queryFn: novaApi.getResumes,
+  });
+
+  const { data: atsData } = useQuery({
+    queryKey: ["ats-history"],
+    queryFn: novaApi.getAtsHistory,
+  });
+
+  const resume = data?.resumes?.[0] ?? null;
+  const activeVersion = resume?.activeVersion ?? null;
+  const pendingSuggestions = (resume?.pendingSuggestions as Array<Record<string, any>>) ?? [];
+  const latestAts = atsData?.analyses?.[0] ?? null;
+
+  async function refreshAll() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+    ]);
+  }
+
+  async function handleGenerateResume() {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await novaApi.generateResume();
+      await refreshAll();
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Could not generate resume.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveSummaryVersion() {
+    if (!resume || !activeVersion) return;
+    setBusy(true);
+    try {
+      const nextContent = structuredClone(activeVersion.content);
+      nextContent.summary = summaryDraft.trim();
+      await novaApi.createResumeVersion(resume.id, {
+        changeSummary: changeNote.trim() || "Edited professional summary",
+        content: nextContent,
+        approvalState: "approved",
+      });
+      await refreshAll();
+      setEditModalOpen(false);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Failed to save resume version.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResolveSuggestion(suggestionId: string, action: "accept" | "reject") {
+    if (!resume) return;
+    setBusy(true);
+    try {
+      await novaApi.resolveSuggestion(resume.id, suggestionId, { action });
+      await refreshAll();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddProfileItem() {
+    if (!addItemType || !field1.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      if (addItemType === "experience") {
+        await novaApi.addExperience({
+          title: field1.trim(),
+          company: field2.trim() || "Organization",
+          startDate: "2025-01",
+          isCurrent: true,
+          description: field3.trim() || "Delivered key engineering tasks.",
+        });
+      } else if (addItemType === "project") {
+        await novaApi.addProject({
+          title: field1.trim(),
+          description: field2.trim() || "Built end-to-end application.",
+          techStack: field3
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        });
+      } else if (addItemType === "education") {
+        await novaApi.addEducation({
+          institution: field1.trim(),
+          degree: field2.trim() || "B.Tech",
+          fieldOfStudy: field3.trim() || "Computer Science",
+        });
+      } else if (addItemType === "skill") {
+        await novaApi.addSkill({
+          name: field1.trim(),
+          level: "developing",
+        });
+      }
+
+      if (resume) {
+        await novaApi.generateResume({ title: resume.title, targetRole: resume.targetRole });
+      }
+      await refreshAll();
+      setAddItemType(null);
+      setField1("");
+      setField2("");
+      setField3("");
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Could not save entry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <NovaScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={novaColors.accent} size="large" />
+      </NovaScreen>
+    );
+  }
+
+  return (
+    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+      <NovaHeadline>Your resume</NovaHeadline>
+      <NovaSubtitle>A living document built from your verified experience.</NovaSubtitle>
+
+      {!resume || !activeVersion ? (
+        <NovaCard>
+          <NovaEyebrow>LIVING RESUME</NovaEyebrow>
+          <Text style={styles.cardTitle}>Create your first evidence-backed resume</Text>
+          <Text style={styles.mutedText}>
+            Works even with a partial profile. Every claim keeps provenance to your synced or entered records.
+          </Text>
+          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+          <PrimaryButton title="Generate initial resume" onPress={handleGenerateResume} loading={busy} />
+        </NovaCard>
+      ) : (
+        <>
+          <NovaCard>
+            <Text style={styles.atsNumber}>
+              {latestAts ? latestAts.overallScore : "—"}
+            </Text>
+            <Text style={styles.mutedText}>
+              {latestAts
+                ? "ATS compatibility · latest check estimate"
+                : "No ATS check run yet · run a check against a job post"}
+            </Text>
+            <Text style={styles.cardTitle}>
+              {resume.targetRole} · Version {String(activeVersion.versionNumber).padStart(2, "0")}
+            </Text>
+            <View style={styles.btnRow}>
+              <SecondaryButton
+                title="Preview & PDF"
+                onPress={() => router.push(`/resume-preview?resumeId=${resume.id}`)}
+              />
+              <SecondaryButton title="ATS Check" onPress={() => router.push("/ats")} />
+            </View>
+          </NovaCard>
+
+          <NovaCard>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>Professional summary</Text>
+              <Pressable
+                onPress={() => {
+                  setSummaryDraft(activeVersion.content.summary ?? "");
+                  setEditModalOpen(true);
+                }}
+              >
+                <Text style={styles.accentLink}>Edit →</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.mutedText}>{activeVersion.content.summary}</Text>
+
+            <View style={styles.divider} />
+
+            <View style={styles.sectionRow}>
+              <Text style={styles.sectionItem}>
+                Experience · {activeVersion.content.experiences?.length ?? 0} entries
+              </Text>
+              <Pressable onPress={() => setAddItemType("experience")}>
+                <Text style={styles.accentLink}>+ Add</Text>
+              </Pressable>
+            </View>
+            <View style={styles.sectionRow}>
+              <Text style={styles.sectionItem}>
+                Projects · {activeVersion.content.projects?.length ?? 0} entries
+              </Text>
+              <Pressable onPress={() => setAddItemType("project")}>
+                <Text style={styles.accentLink}>+ Add</Text>
+              </Pressable>
+            </View>
+            <View style={styles.sectionRow}>
+              <Text style={styles.sectionItem}>
+                Technical skills · {activeVersion.content.skills?.length ?? 0} skills
+              </Text>
+              <Pressable onPress={() => setAddItemType("skill")}>
+                <Text style={styles.accentLink}>+ Add</Text>
+              </Pressable>
+            </View>
+            <View style={styles.sectionRow}>
+              <Text style={styles.sectionItem}>
+                Education · {activeVersion.content.education?.length ?? 0} entry
+              </Text>
+              <Pressable onPress={() => setAddItemType("education")}>
+                <Text style={styles.accentLink}>+ Add</Text>
+              </Pressable>
+            </View>
+          </NovaCard>
+
+          {pendingSuggestions.length > 0 ? (
+            <NovaCard>
+              <NovaEyebrow>NEW EVIDENCE DETECTED</NovaEyebrow>
+              <Text style={styles.cardTitle}>{pendingSuggestions[0]!.title}</Text>
+              <Text style={styles.mutedText}>
+                Source: {pendingSuggestions[0]!.sourceLabel}. Review before adding — Nova never silently modifies approved resumes.
+              </Text>
+              <View style={styles.btnRow}>
+                <PrimaryButton
+                  title="Approve & create version"
+                  onPress={() => void handleResolveSuggestion(pendingSuggestions[0]!.id, "accept")}
+                  loading={busy}
+                  style={styles.flexBtn}
+                />
+                <SecondaryButton
+                  title="Dismiss"
+                  onPress={() => void handleResolveSuggestion(pendingSuggestions[0]!.id, "reject")}
+                  disabled={busy}
+                />
+              </View>
+            </NovaCard>
+          ) : null}
+        </>
+      )}
+
+      {/* Edit Summary Modal */}
+      <Modal visible={editModalOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>Edit Summary (New Version)</Text>
+              <Pressable onPress={() => setEditModalOpen(false)}>
+                <Text style={styles.accentLink}>Cancel</Text>
+              </Pressable>
+            </View>
+            <TextInput
+              value={summaryDraft}
+              onChangeText={setSummaryDraft}
+              multiline
+              numberOfLines={4}
+              style={[styles.input, styles.textArea]}
+            />
+            <TextInput
+              value={changeNote}
+              onChangeText={setChangeNote}
+              placeholder="Version change note"
+              style={styles.input}
+            />
+            <PrimaryButton title="Save new version" onPress={handleSaveSummaryVersion} loading={busy} />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Entry Modal */}
+      <Modal visible={Boolean(addItemType)} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>Add {addItemType}</Text>
+              <Pressable onPress={() => setAddItemType(null)}>
+                <Text style={styles.accentLink}>Cancel</Text>
+              </Pressable>
+            </View>
+            <TextInput
+              value={field1}
+              onChangeText={setField1}
+              placeholder={
+                addItemType === "skill"
+                  ? "Skill name (e.g. TypeScript)"
+                  : addItemType === "education"
+                    ? "Institution name"
+                    : addItemType === "experience"
+                      ? "Role title"
+                      : "Project title"
+              }
+              placeholderTextColor={novaColors.textMuted}
+              style={styles.input}
+            />
+            {addItemType !== "skill" ? (
+              <>
+                <TextInput
+                  value={field2}
+                  onChangeText={setField2}
+                  placeholder={
+                    addItemType === "education"
+                      ? "Degree (e.g. B.Tech)"
+                      : addItemType === "experience"
+                        ? "Company name"
+                        : "Project summary"
+                  }
+                  placeholderTextColor={novaColors.textMuted}
+                  style={styles.input}
+                />
+                <TextInput
+                  value={field3}
+                  onChangeText={setField3}
+                  placeholder={
+                    addItemType === "education"
+                      ? "Field of study"
+                      : addItemType === "experience"
+                        ? "Key accomplishments"
+                        : "Tech stack (comma separated)"
+                  }
+                  placeholderTextColor={novaColors.textMuted}
+                  style={styles.input}
+                />
+              </>
+            ) : null}
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+            <PrimaryButton title="Save to profile & resume" onPress={handleAddProfileItem} loading={busy} />
+          </View>
+        </View>
+      </Modal>
+    </NovaScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  center: { alignItems: "center", justifyContent: "center" },
+  atsNumber: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 34,
+    color: novaColors.success,
+  },
+  cardTitle: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 14,
+    color: novaColors.textPrimary,
+  },
+  mutedText: {
+    fontFamily: novaFonts.regular,
+    fontSize: 11.5,
+    lineHeight: 17,
+    color: novaColors.textSecondary,
+  },
+  btnRow: {
+    flexDirection: "row",
+    gap: 10,
+    flexWrap: "wrap",
+  },
+  flexBtn: {
+    flex: 1,
+  },
+  rowBetween: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  sectionRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 3,
+  },
+  sectionItem: {
+    fontFamily: novaFonts.regular,
+    fontSize: 12.5,
+    color: novaColors.textPrimary,
+  },
+  accentLink: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 11.5,
+    color: novaColors.accent,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: novaColors.border,
+    marginVertical: 4,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(37, 25, 35, 0.45)",
+    justifyContent: "flex-end",
+  },
+  modalCard: {
+    backgroundColor: novaColors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  input: {
+    backgroundColor: novaColors.background,
+    borderColor: novaColors.border,
+    borderWidth: 1,
+    borderRadius: novaRadii.buttonSecondary,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontFamily: novaFonts.regular,
+    fontSize: 12.5,
+    color: novaColors.textPrimary,
+  },
+  textArea: {
+    minHeight: 96,
+    textAlignVertical: "top",
+  },
+  errorText: {
+    fontFamily: novaFonts.medium,
+    fontSize: 11.5,
+    color: novaColors.danger,
+  },
+});

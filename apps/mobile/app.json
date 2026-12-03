@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Nova",
+    "slug": "nova-career-intelligence",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "nova",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#f7f2e9",
+    "splash": {
+      "backgroundColor": "#f7f2e9",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nova.careerintelligence"
+    },
+    "android": {
+      "package": "com.nova.careerintelligence",
+      "adaptiveIcon": {
+        "backgroundColor": "#f7f2e9"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      "expo-web-browser"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "2bcff8a5-3fee-4f75-93c3-5fdfee1d6aba"
+      }
+    },
+    "owner": "tech-shivendra"
+  }
+}

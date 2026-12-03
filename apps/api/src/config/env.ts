@@ -1,0 +1,90 @@
+import crypto from "node:crypto";
+import path from "node:path";
+import dotenv from "dotenv";
+import { z } from "zod";
+
+dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
+dotenv.config();
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(4000),
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  APP_BASE_URL: z.string().default("http://localhost:4000"),
+  MOBILE_DEEP_LINK_SCHEME: z.string().default("nova://"),
+  SUPABASE_URL: z.string().optional(),
+  SUPABASE_ANON_KEY: z.string().optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  SUPABASE_JWT_SECRET: z.string().optional(),
+  CREDENTIALS_ENCRYPTION_KEY: z.string().optional(),
+  LOCAL_AUTH_SECRET: z.string().optional(),
+  SQLITE_PATH: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_MODEL: z.string().default("gpt-4o-mini"),
+  GITHUB_CLIENT_ID: z.string().optional(),
+  GITHUB_CLIENT_SECRET: z.string().optional(),
+  GITHUB_REDIRECT_URI: z.string().optional(),
+  LINKEDIN_CLIENT_ID: z.string().optional(),
+  LINKEDIN_CLIENT_SECRET: z.string().optional(),
+  LINKEDIN_REDIRECT_URI: z.string().optional(),
+  REDIS_URL: z.string().optional(),
+  JOB_FEED_API_URL: z.string().optional(),
+  JOB_FEED_API_KEY: z.string().optional(),
+});
+
+const parsed = envSchema.parse(process.env);
+
+const isValidSupabaseUrl =
+  Boolean(parsed.SUPABASE_URL) &&
+  !parsed.SUPABASE_URL!.includes("your-project.supabase.co") &&
+  Boolean(parsed.SUPABASE_SERVICE_ROLE_KEY) &&
+  !parsed.SUPABASE_SERVICE_ROLE_KEY!.includes("your-supabase");
+
+const defaultKey =
+  parsed.NODE_ENV === "production"
+    ? ""
+    : crypto.createHash("sha256").update("nova-dev-ephemeral-key-do-not-use-in-prod").digest("hex");
+
+const encryptionKeyHex =
+  parsed.CREDENTIALS_ENCRYPTION_KEY && /^[0-9a-fA-F]{64}$/.test(parsed.CREDENTIALS_ENCRYPTION_KEY)
+    ? parsed.CREDENTIALS_ENCRYPTION_KEY
+    : defaultKey;
+
+if (parsed.NODE_ENV === "production" && !encryptionKeyHex) {
+  throw new Error("CREDENTIALS_ENCRYPTION_KEY (64 hex chars) is required in production.");
+}
+
+export const env = {
+  port: parsed.PORT,
+  nodeEnv: parsed.NODE_ENV,
+  appBaseUrl: parsed.APP_BASE_URL,
+  mobileDeepLinkScheme: parsed.MOBILE_DEEP_LINK_SCHEME,
+  databaseMode: (isValidSupabaseUrl && parsed.NODE_ENV !== "test" ? "supabase" : "local") as
+    | "supabase"
+    | "local",
+  supabaseUrl: parsed.SUPABASE_URL ?? "",
+  supabaseAnonKey: parsed.SUPABASE_ANON_KEY ?? "",
+  supabaseServiceRoleKey: parsed.SUPABASE_SERVICE_ROLE_KEY ?? "",
+  supabaseJwtSecret: parsed.SUPABASE_JWT_SECRET ?? "",
+  encryptionKeyHex,
+  localAuthSecret:
+    parsed.LOCAL_AUTH_SECRET ||
+    crypto.createHash("sha256").update(`auth:${encryptionKeyHex}`).digest("hex"),
+  sqlitePath:
+    parsed.SQLITE_PATH ??
+    (parsed.NODE_ENV === "test"
+      ? ":memory:"
+      : path.resolve(process.cwd(), "../../.nova-local.sqlite")),
+  openAiApiKey: parsed.OPENAI_API_KEY || "",
+  openAiModel: parsed.OPENAI_MODEL,
+  githubClientId: parsed.GITHUB_CLIENT_ID || "",
+  githubClientSecret: parsed.GITHUB_CLIENT_SECRET || "",
+  githubRedirectUri:
+    parsed.GITHUB_REDIRECT_URI || `${parsed.APP_BASE_URL}/api/v1/integrations/github/callback`,
+  linkedinClientId: parsed.LINKEDIN_CLIENT_ID || "",
+  linkedinClientSecret: parsed.LINKEDIN_CLIENT_SECRET || "",
+  linkedinRedirectUri:
+    parsed.LINKEDIN_REDIRECT_URI || `${parsed.APP_BASE_URL}/api/v1/integrations/linkedin/callback`,
+  redisUrl: parsed.REDIS_URL || "",
+  jobFeedApiUrl: parsed.JOB_FEED_API_URL || "",
+  jobFeedApiKey: parsed.JOB_FEED_API_KEY || "",
+};

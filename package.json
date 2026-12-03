@@ -1,0 +1,21 @@
+{
+  "name": "nova-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@nova/api run dev",
+    "dev:mobile": "npm --workspace=@nova/mobile start",
+    "build": "npm --workspace=@nova/shared run build && npm --workspace=@nova/api run build",
+    "eas-build-post-install": "npm --workspace=@nova/shared run build",
+    "typecheck": "npm --workspace=@nova/shared run typecheck && npm --workspace=@nova/api run typecheck && npm --workspace=@nova/mobile run typecheck",
+    "test": "npm --workspace=@nova/shared run test && npm --workspace=@nova/api run test && npm --workspace=@nova/mobile run test",
+    "lint": "npm --workspace=@nova/shared run lint && npm --workspace=@nova/api run lint && npm --workspace=@nova/mobile run lint"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

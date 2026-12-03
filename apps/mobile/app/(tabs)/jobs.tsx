@@ -1,0 +1,219 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import React, { useState } from "react";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
+import { NovaCard, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
+import { NovaScreen } from "../../src/components/NovaScreen";
+import { ApiError, novaApi } from "../../src/services/apiClient";
+import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+
+export default function JobsScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [activeFilter, setActiveFilter] = useState<"all" | "remote" | "internship" | "saved">("all");
+  const [addOpen, setAddOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [company, setCompany] = useState("");
+  const [location, setLocation] = useState("Bengaluru / Remote");
+  const [skillsText, setSkillsText] = useState("React, TypeScript, Testing");
+  const [description, setDescription] = useState("");
+  const [applyUrl, setApplyUrl] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const { data, isLoading, refetch, isRefetching } = useQuery({
+    queryKey: ["jobs", search, activeFilter],
+    queryFn: () =>
+      novaApi.getJobs({
+        q: search.trim() || undefined,
+        workMode: activeFilter === "remote" ? "remote" : undefined,
+        employmentType: activeFilter === "internship" ? "internship" : undefined,
+      }),
+  });
+
+  async function handleToggleSave(jobId: string, currentlySaved: boolean) {
+    await novaApi.toggleSaveJob(jobId, !currentlySaved);
+    await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+  }
+
+  async function handleSubmitJob() {
+    setErrorMsg(null);
+    if (!title.trim() || !company.trim() || description.trim().length < 20) {
+      setErrorMsg("Enter title, company, and a description (20+ chars).");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await novaApi.submitJob({
+        title: title.trim(),
+        company: company.trim(),
+        location: location.trim() || "Remote",
+        workMode: "remote",
+        employmentType: "full_time",
+        requiredSkills: skillsText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        description: description.trim(),
+        applyUrl: applyUrl.trim() || null,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      setAddOpen(false);
+      setTitle("");
+      setCompany("");
+      setDescription("");
+      setApplyUrl("");
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Could not save job listing.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const allJobs = (data?.jobs as Array<Record<string, any>>) ?? [];
+  const jobs = activeFilter === "saved" ? allJobs.filter((j) => j.isSaved) : allJobs;
+
+  return (
+    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+      <NovaHeadline>Find your next role</NovaHeadline>
+      <NovaSubtitle>Opportunities aligned to your verified skills.</NovaSubtitle>
+
+      {/* Search & filters card matching Figma 2:85 */}
+      <NovaCard>
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search role, company or keyword"
+          placeholderTextColor={novaColors.textMuted}
+          style={styles.input}
+        />
+        <View style={styles.filterRow}>
+          <FilterPill label="For you" active={activeFilter === "all"} onPress={() => setActiveFilter("all")} />
+          <FilterPill label="Remote" active={activeFilter === "remote"} onPress={() => setActiveFilter("remote")} />
+          <FilterPill label="Internship" active={activeFilter === "internship"} onPress={() => setActiveFilter("internship")} />
+          <FilterPill label="Saved" active={activeFilter === "saved"} onPress={() => setActiveFilter("saved")} />
+        </View>
+      </NovaCard>
+
+      <View style={styles.rowBetween}>
+        <Text style={styles.sectionTitle}>Recommended for you</Text>
+        <Pressable onPress={() => setAddOpen(true)}>
+          <Text style={styles.accentLink}>+ Add job</Text>
+        </Pressable>
+      </View>
+
+      {isLoading ? (
+        <ActivityIndicator color={novaColors.accent} />
+      ) : jobs.length === 0 ? (
+        <NovaCard>
+          <Text style={styles.jobTitle}>No matching jobs yet</Text>
+          <Text style={styles.mutedText}>
+            Add a real job posting link or description to score alignment and track skill gaps.
+          </Text>
+          <SecondaryButton title="Add job description" onPress={() => setAddOpen(true)} />
+        </NovaCard>
+      ) : (
+        jobs.map((job) => (
+          <NovaCard key={job.id}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.matchText}>{job.matchScore}% MATCH</Text>
+              <Pressable onPress={() => void handleToggleSave(job.id, job.isSaved)}>
+                <Text style={styles.accentLink}>{job.isSaved ? "Saved ♥" : "Save ♡"}</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.jobTitle}>{job.title}</Text>
+            <Text style={styles.mutedText}>
+              {`${job.company}  ·  ${job.location}`}
+              {job.isIllustrativeSample ? "  ·  Dev Sample" : ""}
+            </Text>
+            <Text style={styles.skillsText}>
+              {(job.requiredSkills as string[]).join(" · ") || "General role skills"}
+            </Text>
+            {job.missingSkills?.length ? (
+              <Text style={styles.mutedText}>Gap: {(job.missingSkills as string[]).slice(0, 3).join(", ")}</Text>
+            ) : null}
+            <View style={styles.btnRow}>
+              <SecondaryButton
+                title="ATS match"
+                onPress={() =>
+                  router.push({
+                    pathname: "/ats",
+                    params: { title: job.title, jd: job.description },
+                  })
+                }
+              />
+              {job.applyUrl ? (
+                <SecondaryButton
+                  title="Open listing ↗"
+                  onPress={() => void WebBrowser.openBrowserAsync(job.applyUrl)}
+                />
+              ) : null}
+            </View>
+          </NovaCard>
+        ))
+      )}
+
+      <Text style={styles.disclaimer}>{data?.disclaimer}</Text>
+
+      <Modal visible={addOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>Add real job opportunity</Text>
+              <Pressable onPress={() => setAddOpen(false)}>
+                <Text style={styles.accentLink}>Cancel</Text>
+              </Pressable>
+            </View>
+            <TextInput value={title} onChangeText={setTitle} placeholder="Job title" placeholderTextColor={novaColors.textMuted} style={styles.input} />
+            <TextInput value={company} onChangeText={setCompany} placeholder="Company name" placeholderTextColor={novaColors.textMuted} style={styles.input} />
+            <TextInput value={location} onChangeText={setLocation} placeholder="Location" placeholderTextColor={novaColors.textMuted} style={styles.input} />
+            <TextInput value={skillsText} onChangeText={setSkillsText} placeholder="Required skills (comma separated)" placeholderTextColor={novaColors.textMuted} style={styles.input} />
+            <TextInput value={applyUrl} onChangeText={setApplyUrl} placeholder="Original job URL (optional)" placeholderTextColor={novaColors.textMuted} autoCapitalize="none" style={styles.input} />
+            <TextInput
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Paste job description..."
+              placeholderTextColor={novaColors.textMuted}
+              multiline
+              numberOfLines={4}
+              style={[styles.input, styles.textArea]}
+            />
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+            <PrimaryButton title="Save & score match" onPress={handleSubmitJob} loading={submitting} />
+          </View>
+        </View>
+      </Modal>
+    </NovaScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  input: {
+    backgroundColor: novaColors.background,
+    borderColor: novaColors.border,
+    borderWidth: 1,
+    borderRadius: novaRadii.buttonSecondary,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    fontFamily: novaFonts.regular,
+    fontSize: 12.5,
+    color: novaColors.textPrimary,
+  },
+  textArea: { minHeight: 90, textAlignVertical: "top" },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  sectionTitle: { fontFamily: novaFonts.semiBold, fontSize: 14.5, color: novaColors.textPrimary },
+  accentLink: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.accent },
+  matchText: { fontFamily: novaFonts.semiBold, fontSize: 10.5, color: novaColors.success },
+  jobTitle: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
+  skillsText: { fontFamily: novaFonts.regular, fontSize: 11.5, color: novaColors.textPrimary },
+  mutedText: { fontFamily: novaFonts.regular, fontSize: 10.5, lineHeight: 15, color: novaColors.textSecondary },
+  btnRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  disclaimer: { fontFamily: novaFonts.regular, fontSize: 9.5, color: novaColors.textSecondary },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(37, 25, 35, 0.45)", justifyContent: "flex-end" },
+  modalCard: { backgroundColor: novaColors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
+  errorText: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.danger },
+});
