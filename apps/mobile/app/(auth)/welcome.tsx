@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { figmaImages } from "../../src/assets/figmaAssets";
 import { PrimaryButton } from "../../src/components/NovaButtons";
 import { NovaCard } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
@@ -12,7 +13,7 @@ export default function WelcomeScreen() {
   return (
     <NovaScreen>
       <View style={styles.brandBlock}>
-        <Text style={styles.brandTag}>N O V A</Text>
+        <Image source={figmaImages.weResumeLogo} style={styles.brandLogo} resizeMode="contain" />
         <Text style={styles.heroTitle}>Your career.{"\n"}In focus.</Text>
         <Text style={styles.heroSubtitle}>
           One intelligent profile for everything you've built.
@@ -55,11 +56,11 @@ const styles = StyleSheet.create({
   brandBlock: {
     gap: 8,
   },
-  brandTag: {
-    fontFamily: novaFonts.bold,
-    fontSize: 12,
-    letterSpacing: 1.5,
-    color: novaColors.accent,
+  brandLogo: {
+    width: 132,
+    height: 76,
+    alignSelf: "flex-start",
+    marginBottom: 4,
   },
   heroTitle: {
     fontFamily: novaFonts.semiBold,

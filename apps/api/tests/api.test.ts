@@ -304,4 +304,18 @@ describe("Nova API End-to-End Flow & Security", () => {
       .set("Authorization", `Bearer ${auth.accessToken}`);
     expect(saveRes.status).toBe(200);
   });
+
+  it("rejects invalid OAuth redirect URIs and exposes honest health feature flags", async () => {
+    const health = await request(app).get("/api/v1/health");
+    expect(health.status).toBe(200);
+    expect(health.body.ok).toBe(true);
+    expect(health.body.features).toBeDefined();
+
+    const auth = await authenticateUser("oauthcheck@nova.test", "OAuth Tester");
+    const badRedirect = await request(app)
+      .post("/api/v1/integrations/github/connect")
+      .set("Authorization", `Bearer ${auth.accessToken}`)
+      .send({ handleOrUrl: "octocat", redirectTo: "javascript:alert(1)" });
+    expect(badRedirect.status).toBe(400);
+  });
 });

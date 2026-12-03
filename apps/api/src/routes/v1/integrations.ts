@@ -6,6 +6,8 @@ import { requireAuth } from "../../middleware/auth.js";
 import { AppError, validateBody } from "../../middleware/validate.js";
 import { enqueueSyncJob } from "../../services/syncService.js";
 
+import { isAllowedRedirectUri } from "./auth.js";
+
 const router = Router();
 
 // OAuth provider callback (unauthenticated browser redirect validated via stored OAuth state)
@@ -36,7 +38,7 @@ router.get("/:provider/callback", async (req, res, next) => {
       runImmediately: true,
     });
 
-    if (stateRec.redirectTo) {
+    if (stateRec.redirectTo && isAllowedRedirectUri(stateRec.redirectTo)) {
       const target = new URL(stateRec.redirectTo);
       target.searchParams.set("provider", provider);
       target.searchParams.set("status", syncJob.status);
@@ -44,7 +46,12 @@ router.get("/:provider/callback", async (req, res, next) => {
       return;
     }
 
-    res.json({ account, syncJob });
+    res.status(200).send(`<!DOCTYPE html>
+<html><body style="font-family:sans-serif;background:#f7f2e9;color:#251923;padding:40px;text-align:center;">
+  <h2>${provider.toUpperCase()} connected to weResume</h2>
+  <p>Initial sync status: <strong>${syncJob.status}</strong> (${syncJob.recordsSynced} record(s)).</p>
+  <p>You can close this window and return to the weResume app.</p>
+</body></html>`);
   } catch (err) {
     next(err);
   }
@@ -91,13 +98,19 @@ router.post("/:provider/connect", validateBody(connectPlatformSchema), async (re
     const body = req.body as {
       handleOrUrl?: string;
       authMode?: "oauth" | "public_handle" | "profile_url" | "manual_verified";
+      redirectTo?: string;
       manualStats?: Record<string, unknown>;
     };
+
+    if (body.redirectTo && !isAllowedRedirectUri(body.redirectTo)) {
+      throw new AppError(400, "Invalid redirectTo URI.");
+    }
 
     const result = await connector.connect({
       userId: req.auth!.userId,
       handleOrUrl: body.handleOrUrl,
       authMode: body.authMode,
+      redirectTo: body.redirectTo,
       manualStats: body.manualStats,
     });
 

@@ -10,7 +10,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_BASE_URL: z.string().default("http://localhost:4000"),
-  MOBILE_DEEP_LINK_SCHEME: z.string().default("nova://"),
+  MOBILE_DEEP_LINK_SCHEME: z.string().default("weresume://"),
   SUPABASE_URL: z.string().optional(),
   SUPABASE_ANON_KEY: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
@@ -18,8 +18,8 @@ const envSchema = z.object({
   CREDENTIALS_ENCRYPTION_KEY: z.string().optional(),
   LOCAL_AUTH_SECRET: z.string().optional(),
   SQLITE_PATH: z.string().optional(),
-  OPENAI_API_KEY: z.string().optional(),
-  OPENAI_MODEL: z.string().default("gpt-4o-mini"),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
   GITHUB_CLIENT_ID: z.string().optional(),
   GITHUB_CLIENT_SECRET: z.string().optional(),
   GITHUB_REDIRECT_URI: z.string().optional(),
@@ -74,8 +74,8 @@ export const env = {
     (parsed.NODE_ENV === "test"
       ? ":memory:"
       : path.resolve(process.cwd(), "../../.nova-local.sqlite")),
-  openAiApiKey: parsed.OPENAI_API_KEY || "",
-  openAiModel: parsed.OPENAI_MODEL,
+  geminiApiKey: parsed.GEMINI_API_KEY || "",
+  geminiModel: parsed.GEMINI_MODEL,
   githubClientId: parsed.GITHUB_CLIENT_ID || "",
   githubClientSecret: parsed.GITHUB_CLIENT_SECRET || "",
   githubRedirectUri:

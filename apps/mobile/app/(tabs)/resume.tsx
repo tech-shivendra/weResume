@@ -239,7 +239,7 @@ export default function ResumeBuilderScreen() {
               <NovaEyebrow>NEW EVIDENCE DETECTED</NovaEyebrow>
               <Text style={styles.cardTitle}>{pendingSuggestions[0]!.title}</Text>
               <Text style={styles.mutedText}>
-                Source: {pendingSuggestions[0]!.sourceLabel}. Review before adding — Nova never silently modifies approved resumes.
+                Source: {pendingSuggestions[0]!.sourceLabel}. Review before adding — weResume never silently modifies approved resumes.
               </Text>
               <View style={styles.btnRow}>
                 <PrimaryButton

@@ -45,7 +45,7 @@ export function createApp() {
       service: "nova-api",
       databaseMode: env.databaseMode,
       features: {
-        openAiConfigured: Boolean(env.openAiApiKey),
+        geminiConfigured: Boolean(env.geminiApiKey),
         githubOAuthConfigured: Boolean(env.githubClientId && env.githubClientSecret),
         linkedinOidcConfigured: Boolean(env.linkedinClientId && env.linkedinClientSecret),
         redisQueueConfigured: Boolean(env.redisUrl),

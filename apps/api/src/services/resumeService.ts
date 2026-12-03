@@ -49,7 +49,7 @@ export async function generateInitialResume(
 
   const content: ResumeContent = {
     header: {
-      fullName: profile?.fullName || "Nova Candidate",
+      fullName: profile?.fullName || "weResume Candidate",
       headline: profile?.headline || targetRole,
       email: profile?.email ?? undefined,
       location: [prefs.preferredCity, prefs.country].filter(Boolean).join(", "),
@@ -113,7 +113,7 @@ export async function generateInitialResume(
     resumeId: resume.id,
     versionNumber: 1,
     targetRole,
-    changeSummary: "Generated from verified Nova profile",
+    changeSummary: "Generated from verified weResume profile",
     approvalState: "approved",
     content,
     pdfStoragePath: null,

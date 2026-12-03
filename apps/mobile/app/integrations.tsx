@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
@@ -38,8 +39,10 @@ export default function IntegrationsScreen() {
     setErrorMsg(null);
     setSubmitting(true);
     try {
+      const returnUrl = Linking.createURL("integrations");
       const payload: Record<string, unknown> = {
         handleOrUrl: handleOrUrl.trim() || undefined,
+        redirectTo: returnUrl,
       };
       if (forcePublicGitHub) {
         payload.authMode = "public_handle";
@@ -53,7 +56,7 @@ export default function IntegrationsScreen() {
 
       const res = await novaApi.connectIntegration(selected.provider, payload);
       if (res.requiresRedirect && res.authorizationUrl) {
-        await WebBrowser.openAuthSessionAsync(res.authorizationUrl);
+        await WebBrowser.openAuthSessionAsync(res.authorizationUrl, returnUrl);
       }
 
       await Promise.all([

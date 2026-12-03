@@ -1,4 +1,4 @@
-project_id = "nova-app"
+project_id = "weresume"
 
 [api]
 enabled = true
@@ -13,7 +13,7 @@ major_version = 17
 
 [auth]
 enabled = true
-site_url = "nova://"
-additional_redirect_urls = ["nova://auth/callback", "http://localhost:8081"]
+site_url = "weresume://"
+additional_redirect_urls = ["weresume://auth/callback", "http://localhost:8081"]
 jwt_expiry = 3600
 enable_signup = true

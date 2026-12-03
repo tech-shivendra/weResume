@@ -1,10 +1,11 @@
 {
   "expo": {
-    "name": "Nova",
+    "name": "weResume",
     "slug": "nova-career-intelligence",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "nova",
+    "scheme": "weresume",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#f7f2e9",
     "ios": {
@@ -14,7 +15,8 @@
     "android": {
       "package": "com.nova.careerintelligence",
       "adaptiveIcon": {
-        "backgroundColor": "#f7f2e9"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
       }
     },
     "plugins": [

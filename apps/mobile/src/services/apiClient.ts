@@ -26,17 +26,17 @@ export class ApiError extends Error {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { skipAuth?: boolean } = {},
+  options: RequestInit & { skipAuth?: boolean; _retried?: boolean } = {},
 ): Promise<T> {
-  const token = useAuthStore.getState().accessToken;
+  const { accessToken, refreshToken, setSession, clearSession } = useAuthStore.getState();
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
     ...((options.headers as Record<string, string> | undefined) ?? {}),
   };
 
-  if (!options.skipAuth && token) {
-    headers.Authorization = `Bearer ${token}`;
+  if (!options.skipAuth && accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
   }
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -45,7 +45,27 @@ export async function apiRequest<T>(
   });
 
   if (res.status === 401 && !options.skipAuth) {
-    await useAuthStore.getState().clearSession();
+    if (refreshToken && !options._retried) {
+      try {
+        const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (refreshRes.ok) {
+          const refreshed = (await refreshRes.json()) as {
+            accessToken: string;
+            refreshToken?: string;
+            user: MobileUserProfile;
+          };
+          await setSession(refreshed.accessToken, refreshed.user, refreshed.refreshToken ?? refreshToken);
+          return apiRequest<T>(path, { ...options, _retried: true });
+        }
+      } catch {
+        // Fall through to clearSession
+      }
+    }
+    await clearSession();
   }
 
   const text = await res.text();
@@ -71,7 +91,7 @@ export const novaApi = {
     }),
 
   verifyEmailOtp: (email: string, code: string, fullName?: string) =>
-    apiRequest<{ accessToken: string; user: MobileUserProfile }>("/auth/email/verify-otp", {
+    apiRequest<{ accessToken: string; refreshToken?: string; user: MobileUserProfile }>("/auth/email/verify-otp", {
       method: "POST",
       skipAuth: true,
       body: JSON.stringify({ email, code, fullName }),

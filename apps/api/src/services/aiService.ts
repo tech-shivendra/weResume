@@ -1,5 +1,5 @@
+import { GoogleGenAI } from "@google/genai";
 import { classifySkillGaps } from "@nova/shared";
-import OpenAI from "openai";
 import { env } from "../config/env.js";
 import { getStore } from "../db/index.js";
 import { AppError } from "../middleware/validate.js";
@@ -73,12 +73,12 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
 
   let assistantReply = "";
 
-  if (env.openAiApiKey) {
+  if (env.geminiApiKey) {
     try {
-      const client = new OpenAI({ apiKey: env.openAiApiKey, timeout: 20000 });
+      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
       const recentHistory = existing.messages.slice(-8).map((m) => ({
-        role: m.role,
-        content: m.content,
+        role: m.role === "assistant" ? ("model" as const) : ("user" as const),
+        parts: [{ text: m.content }],
       }));
 
       const groundedContext = {
@@ -99,32 +99,27 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
         latestAtsScore: atsList[0]?.overallScore ?? null,
       };
 
-      const completion = await client.chat.completions.create({
-        model: env.openAiModel,
-        temperature: 0.3,
-        max_tokens: 600,
-        messages: [
-          {
-            role: "system",
-            content:
-              "You are Nova Career Copilot. Ground every factual claim strictly in the provided user profile JSON. Explicitly distinguish verified facts from recommendations. State clearly when data is missing. Never invent work experience, skills, or certifications, and never promise hiring or job offers.",
-          },
-          {
-            role: "system",
-            content: `USER PROFILE CONTEXT:\n${JSON.stringify(groundedContext)}`,
-          },
+      const response = await ai.models.generateContent({
+        model: env.geminiModel,
+        contents: [
           ...recentHistory,
-          { role: "user", content: userContent },
+          { role: "user", parts: [{ text: userContent }] },
         ],
+        config: {
+          systemInstruction:
+            `You are weResume Career Copilot. Ground every factual claim strictly in the provided user profile JSON. Explicitly distinguish verified facts from recommendations. State clearly when data is missing. Never invent work experience, skills, or certifications, and never promise hiring or job offers.\n\nUSER PROFILE CONTEXT:\n${JSON.stringify(groundedContext)}`,
+          temperature: 0.3,
+          maxOutputTokens: 600,
+        },
       });
 
-      assistantReply = completion.choices[0]?.message?.content?.trim() || "";
+      assistantReply = response.text?.trim() || "";
     } catch {
       assistantReply = "";
     }
   }
 
-  // Grounded deterministic fallback when OpenAI is unconfigured or unavailable
+  // Grounded deterministic fallback when Gemini API is unconfigured or unavailable
   if (!assistantReply) {
     const strong = gaps.filter((g) => g.status === "strong").map((g) => g.skill);
     const missing = gaps.filter((g) => g.status === "needs_evidence").map((g) => g.skill);
@@ -133,7 +128,7 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
     if (qLower.includes("resume")) {
       assistantReply =
         resumes.length === 0
-          ? `Verified status: You haven't generated a Nova resume yet, and you currently have ${unified.projects.length} project(s) and ${unified.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume from the Resume tab, then add measurable outcomes and repository links to your top projects.`
+          ? `Verified status: You haven't generated a weResume resume yet, and you currently have ${unified.projects.length} project(s) and ${unified.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume from the Resume tab, then add measurable outcomes and repository links to your top projects.`
           : `Verified facts: You have ${resumes.length} resume(s) targeting ${scoringInput.targetRole}, with ${unified.projects.length} project(s) and ${unified.experiences.length} experience entry(s)${atsList[0] ? ` (latest ATS check: ${atsList[0].overallScore}/100)` : ""}.\n\nSuggestion: Highlight concrete impact metrics and ensure ${missing.slice(0, 2).join(" and ") || "deployed links"} appear with supporting project evidence.`;
     } else if (qLower.includes("roadmap") || qLower.includes("30-day") || qLower.includes("plan")) {
       assistantReply = `For your target role (${scoringInput.targetRole}), your current readiness score is ${unified.careerProfile.readinessScore}/100.\n\nSuggested 30-day focus:\n1. Close priority evidence gaps: ${missing.slice(0, 3).join(", ") || "add deeper production benchmarks"}.\n2. Ship one end-to-end project with automated tests and a live deployment URL.\n3. Update your living resume and validate it with the ATS analyzer.`;

@@ -56,6 +56,7 @@ export const updatePreferencesSchema = z.object({
 export const connectPlatformSchema = z.object({
     handleOrUrl: z.string().trim().min(1).max(300).optional(),
     authMode: z.enum(["oauth", "public_handle", "profile_url", "manual_verified"]).optional(),
+    redirectTo: z.string().trim().max(300).optional(),
     manualStats: z
         .object({
         solvedCount: z.number().int().min(0).max(50000).optional(),

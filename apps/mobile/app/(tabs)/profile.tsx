@@ -120,7 +120,7 @@ export default function ProfileAndSettingsScreen() {
     try {
       const exported = await novaApi.exportPrivacyData();
       await Share.share({
-        title: "Nova Personal Data Export",
+        title: "weResume Personal Data Export",
         message: JSON.stringify(exported, null, 2),
       });
     } catch {
@@ -132,7 +132,7 @@ export default function ProfileAndSettingsScreen() {
 
   function handleDeleteAccountPrompt() {
     Alert.alert(
-      "Delete your Nova account?",
+      "Delete your weResume account?",
       "This permanently deletes your career profile, resumes, ATS analyses, AI history, and stored provider tokens, and revokes connected authorizations.",
       [
         { text: "Cancel", style: "cancel" },
@@ -182,7 +182,7 @@ export default function ProfileAndSettingsScreen() {
       {/* Profile identity card matching Figma 2:139 */}
       <NovaCard>
         <View style={styles.rowBetween}>
-          <Text style={styles.identityName}>{profile?.fullName || "Nova Member"}</Text>
+          <Text style={styles.identityName}>{profile?.fullName || "weResume Member"}</Text>
           <Pressable onPress={openProfileEditor}>
             <Text style={styles.accentLink}>Edit</Text>
           </Pressable>

@@ -113,7 +113,7 @@ export default function TargetRoleOnboardingScreen() {
         <>
           <NovaHeadline>Where do you want to go?</NovaHeadline>
           <NovaSubtitle>
-            Choose a target role and experience level. Nova will use this to make your resume and insights relevant.
+            Choose a target role and experience level. weResume will use this to make your resume and insights relevant.
           </NovaSubtitle>
 
           <NovaCard>
@@ -267,7 +267,7 @@ export default function TargetRoleOnboardingScreen() {
         <>
           <NovaHeadline>Review your initial profile</NovaHeadline>
           <NovaSubtitle>
-            Here is what Nova has set up so far. Missing items can be added anytime on your dashboard.
+            Here is what weResume has set up so far. Missing items can be added anytime on your dashboard.
           </NovaSubtitle>
 
           <NovaCard>
@@ -294,7 +294,7 @@ export default function TargetRoleOnboardingScreen() {
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
-          <PrimaryButton title="Open Nova dashboard" onPress={finishOnboarding} loading={saving} />
+          <PrimaryButton title="Open weResume dashboard" onPress={finishOnboarding} loading={saving} />
           <SecondaryButton title="Edit preferences" onPress={() => setStep(2)} />
         </>
       ) : null}

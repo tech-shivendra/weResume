@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
 import { Router } from "express";
 import { z } from "zod";
 import { env } from "../../config/env.js";
@@ -21,18 +22,124 @@ const emailOtpVerifySchema = z.object({
   fullName: z.string().trim().min(1).max(120).optional(),
 });
 
+const refreshSchema = z.object({
+  refreshToken: z.string().trim().min(10),
+});
+
+export function isAllowedRedirectUri(uri: string): boolean {
+  return (
+    uri.startsWith(env.mobileDeepLinkScheme) ||
+    uri.startsWith("weresume://") ||
+    uri.startsWith("nova://") ||
+    uri.startsWith("exp://") ||
+    uri.startsWith("http://localhost:") ||
+    uri.startsWith("http://127.0.0.1:") ||
+    uri.startsWith("https://")
+  );
+}
+
+function createAnonSupabaseClient() {
+  return createClient(env.supabaseUrl, env.supabaseAnonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+async function issueSupabaseSessionForVerifiedEmail(
+  store: SupabaseNovaStore,
+  email: string,
+  fullName?: string | null,
+  avatarUrl?: string | null,
+) {
+  const admin = store.getAdminClient();
+  const normalized = email.trim().toLowerCase();
+
+  // Check if user exists via generateLink (or create if missing)
+  let linkResult = await admin.auth.admin.generateLink({
+    type: "magiclink",
+    email: normalized,
+  });
+
+  if (linkResult.error || !linkResult.data?.user) {
+    const created = await admin.auth.admin.createUser({
+      email: normalized,
+      email_confirm: true,
+      user_metadata: {
+        ...(fullName ? { full_name: fullName } : {}),
+        ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
+      },
+    });
+    if (created.error || !created.data.user) {
+      throw new AppError(500, created.error?.message || "Could not provision Supabase user.");
+    }
+    linkResult = await admin.auth.admin.generateLink({
+      type: "magiclink",
+      email: normalized,
+    });
+  }
+
+  const otp = linkResult.data?.properties?.email_otp;
+  if (!otp) {
+    throw new AppError(500, "Could not issue Supabase authentication session.");
+  }
+
+  const anon = createAnonSupabaseClient();
+  const verified = await anon.auth.verifyOtp({
+    email: normalized,
+    token: otp,
+    type: "email",
+  });
+
+  if (verified.error || !verified.data.session || !verified.data.user) {
+    throw new AppError(500, verified.error?.message || "Could not verify Supabase session.");
+  }
+
+  const profile = await store.ensureUserScaffold(
+    verified.data.user.id,
+    verified.data.user.email ?? normalized,
+    fullName ?? null,
+    avatarUrl ?? null,
+  );
+
+  // Persist LinkedIn-provided name/avatar if missing on existing profile
+  if ((fullName && !profile.fullName) || (avatarUrl && !profile.avatarUrl)) {
+    const updated = await store.updateProfile(verified.data.user.id, {
+      fullName: profile.fullName ?? fullName ?? null,
+      avatarUrl: profile.avatarUrl ?? avatarUrl ?? null,
+    });
+    return {
+      accessToken: verified.data.session.access_token,
+      refreshToken: verified.data.session.refresh_token,
+      user: updated,
+    };
+  }
+
+  return {
+    accessToken: verified.data.session.access_token,
+    refreshToken: verified.data.session.refresh_token,
+    user: profile,
+  };
+}
+
 router.post("/email/request-otp", validateBody(emailOtpRequestSchema), async (req, res, next) => {
   try {
-    const { email } = req.body as z.infer<typeof emailOtpRequestSchema>;
+    const { email, fullName } = req.body as z.infer<typeof emailOtpRequestSchema>;
     const store = getStore();
 
     if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
-      const { error } = await store.getAdminClient().auth.signInWithOtp({
-        email,
-        options: { shouldCreateUser: true },
+      const client = createAnonSupabaseClient();
+      const { error } = await client.auth.signInWithOtp({
+        email: email.trim().toLowerCase(),
+        options: {
+          shouldCreateUser: true,
+          ...(fullName ? { data: { full_name: fullName } } : {}),
+        },
       });
       if (error) throw new AppError(400, error.message);
-      res.json({ sent: true, mode: "supabase", message: "Check your email for the 6-digit verification code or magic link." });
+      res.json({
+        sent: true,
+        mode: "supabase",
+        message: "Check your email for the 6-digit verification code or magic link.",
+      });
       return;
     }
 
@@ -57,15 +164,21 @@ router.post("/email/verify-otp", validateBody(emailOtpVerifySchema), async (req,
     const store = getStore();
 
     if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
-      const { data, error } = await store.getAdminClient().auth.verifyOtp({
-        email,
-        token: code,
+      const client = createAnonSupabaseClient();
+      const { data, error } = await client.auth.verifyOtp({
+        email: email.trim().toLowerCase(),
+        token: code.trim(),
         type: "email",
       });
       if (error || !data.session || !data.user) {
         throw new AppError(401, error?.message || "Invalid or expired verification code.");
       }
-      const profile = await store.ensureUserScaffold(data.user.id, data.user.email ?? email, fullName ?? null, null);
+      const profile = await store.ensureUserScaffold(
+        data.user.id,
+        data.user.email ?? email,
+        fullName ?? null,
+        null,
+      );
       res.json({
         accessToken: data.session.access_token,
         refreshToken: data.session.refresh_token,
@@ -93,27 +206,62 @@ router.post("/email/verify-otp", validateBody(emailOtpVerifySchema), async (req,
   }
 });
 
+router.post("/refresh", validateBody(refreshSchema), async (req, res, next) => {
+  try {
+    const { refreshToken } = req.body as z.infer<typeof refreshSchema>;
+    const store = getStore();
+
+    if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+      const client = createAnonSupabaseClient();
+      const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken });
+      if (error || !data.session || !data.user) {
+        throw new AppError(401, error?.message || "Session refresh failed. Please sign in again.");
+      }
+      const profile = await store.ensureUserScaffold(data.user.id, data.user.email ?? null);
+      res.json({
+        accessToken: data.session.access_token,
+        refreshToken: data.session.refresh_token,
+        user: profile,
+      });
+      return;
+    }
+
+    throw new AppError(400, "Refresh endpoint is only required in Supabase Auth mode.");
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/linkedin/start", async (req, res, next) => {
   try {
     const store = getStore();
     if (!env.linkedinClientId || !env.linkedinClientSecret) {
       res.status(501).json({
-        error: "LinkedIn OpenID Connect is not configured on this server. Set LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET or use Email OTP.",
+        error:
+          "LinkedIn OpenID Connect is not configured on this server. Set LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET or use Email OTP.",
         code: "LINKEDIN_OIDC_UNCONFIGURED",
       });
       return;
     }
 
+    const requestedRedirect =
+      typeof req.query.redirect_to === "string"
+        ? req.query.redirect_to
+        : `${env.mobileDeepLinkScheme}auth/callback`;
+
+    if (!isAllowedRedirectUri(requestedRedirect)) {
+      throw new AppError(400, "Invalid redirect_to URI.");
+    }
+
     const state = generateOAuthState();
     const { codeVerifier } = generatePkcePair();
-    const redirectTo = typeof req.query.redirect_to === "string" ? req.query.redirect_to : `${env.mobileDeepLinkScheme}auth/callback`;
 
     await store.saveOAuthState({
       state,
       userId: null,
       provider: "linkedin_auth",
       codeVerifier,
-      redirectTo,
+      redirectTo: requestedRedirect,
       expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     });
 
@@ -168,19 +316,44 @@ router.get("/linkedin/callback", async (req, res, next) => {
       throw new AppError(400, "LinkedIn did not grant an email claim required for sign-in.");
     }
 
-    const profile = await store.createOrGetLocalUser(claims.email, claims.name ?? null, claims.picture ?? null);
-    const sessionId = crypto.randomUUID();
-    await store.createLocalSession(sessionId, profile.id, new Date(Date.now() + 7 * 86400 * 1000).toISOString());
-    const accessToken = signLocalJwt({ sub: profile.id, sid: sessionId, email: profile.email ?? undefined });
+    let accessToken = "";
+    let refreshToken: string | undefined;
+    let userProfile;
 
-    if (savedState.redirectTo) {
+    if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+      const issued = await issueSupabaseSessionForVerifiedEmail(
+        store,
+        claims.email,
+        claims.name ?? null,
+        claims.picture ?? null,
+      );
+      accessToken = issued.accessToken;
+      refreshToken = issued.refreshToken;
+      userProfile = issued.user;
+    } else {
+      const profile = await store.createOrGetLocalUser(claims.email, claims.name ?? null, claims.picture ?? null);
+      const sessionId = crypto.randomUUID();
+      await store.createLocalSession(sessionId, profile.id, new Date(Date.now() + 7 * 86400 * 1000).toISOString());
+      accessToken = signLocalJwt({ sub: profile.id, sid: sessionId, email: profile.email ?? undefined });
+      userProfile = profile;
+    }
+
+    if (savedState.redirectTo && isAllowedRedirectUri(savedState.redirectTo)) {
       const target = new URL(savedState.redirectTo);
       target.searchParams.set("token", accessToken);
+      if (refreshToken) {
+        target.searchParams.set("refresh_token", refreshToken);
+      }
       res.redirect(target.toString());
       return;
     }
 
-    res.json({ accessToken, user: profile, notice: "Signed in with LinkedIn OpenID Connect." });
+    res.json({
+      accessToken,
+      ...(refreshToken ? { refreshToken } : {}),
+      user: userProfile,
+      notice: "Signed in with LinkedIn OpenID Connect.",
+    });
   } catch (err) {
     next(err);
   }

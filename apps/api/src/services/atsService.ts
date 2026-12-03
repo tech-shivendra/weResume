@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
+import { GoogleGenAI } from "@google/genai";
 import { evaluateAtsHeuristic, resumeContentToPlainText, type AtsAnalysisResult } from "@nova/shared";
-import OpenAI from "openai";
 import { env } from "../config/env.js";
 import { getStore } from "../db/index.js";
 import { AppError } from "../middleware/validate.js";
@@ -13,7 +13,7 @@ export async function extractPdfText(buffer: Buffer): Promise<string> {
   const data = await pdfParse(buffer);
   const clean = (data.text || "").trim();
   if (clean.length < 20) {
-    throw new AppError(400, "Could not extract readable text from this PDF. Try a text-based PDF or select an existing Nova resume.");
+    throw new AppError(400, "Could not extract readable text from this PDF. Try a text-based PDF or select an existing weResume resume.");
   }
   return clean;
 }
@@ -59,27 +59,21 @@ export async function runAtsAnalysis(
 
   let result: AtsAnalysisResult = evaluateAtsHeuristic(resumeText, input.jobDescription);
 
-  if (env.openAiApiKey) {
+  if (env.geminiApiKey) {
     try {
-      const client = new OpenAI({ apiKey: env.openAiApiKey, timeout: 15000 });
-      const completion = await client.chat.completions.create({
-        model: env.openAiModel,
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content:
-              "You are Nova ATS Evaluator (prompt v1). Compare the resume text against the job description. Never claim to reproduce an employer's proprietary ATS. Never invent facts not in the resume. Return strict JSON matching: { recommendations: [{ title, reason, suggestedBullet, section }], weakOrUnsupportedClaims: string[] }.",
-          },
-          {
-            role: "user",
-            content: `JOB DESCRIPTION:\n${input.jobDescription.slice(0, 6000)}\n\nRESUME:\n${resumeText.slice(0, 8000)}\n\nBASELINE HEURISTIC:\n${JSON.stringify(result)}`,
-          },
-        ],
+      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+      const response = await ai.models.generateContent({
+        model: env.geminiModel,
+        contents: `JOB DESCRIPTION:\n${input.jobDescription.slice(0, 6000)}\n\nRESUME:\n${resumeText.slice(0, 8000)}\n\nBASELINE HEURISTIC:\n${JSON.stringify(result)}`,
+        config: {
+          systemInstruction:
+            "You are weResume ATS Evaluator (prompt v1). Compare the resume text against the job description. Never claim to reproduce an employer's proprietary ATS. Never invent facts not in the resume. Return strict JSON matching: { recommendations: [{ title, reason, suggestedBullet, section }], weakOrUnsupportedClaims: string[] }.",
+          temperature: 0.2,
+          responseMimeType: "application/json",
+        },
       });
 
-      const raw = completion.choices[0]?.message?.content;
+      const raw = response.text;
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<AtsAnalysisResult>;
         if (Array.isArray(parsed.recommendations) && parsed.recommendations.length > 0) {
@@ -94,7 +88,7 @@ export async function runAtsAnalysis(
         }
       }
     } catch {
-      // Keep deterministic heuristic evaluation on OpenAI timeout/error
+      // Keep deterministic heuristic evaluation on Gemini timeout/error
     }
   }
 

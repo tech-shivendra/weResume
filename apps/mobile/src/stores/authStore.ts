@@ -3,28 +3,23 @@ import { Platform } from "react-native";
 import { create } from "zustand";
 
 const TOKEN_KEY = "nova_access_token";
+const REFRESH_KEY = "nova_refresh_token";
 
-async function saveTokenSecurely(token: string | null) {
+async function saveItem(key: string, value: string | null) {
   if (Platform.OS === "web") {
-    if (token) {
-      globalThis.localStorage?.setItem(TOKEN_KEY, token);
-    } else {
-      globalThis.localStorage?.removeItem(TOKEN_KEY);
-    }
+    if (value) globalThis.localStorage?.setItem(key, value);
+    else globalThis.localStorage?.removeItem(key);
     return;
   }
-  if (token) {
-    await SecureStore.setItemAsync(TOKEN_KEY, token);
-  } else {
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
-  }
+  if (value) await SecureStore.setItemAsync(key, value);
+  else await SecureStore.deleteItemAsync(key);
 }
 
-async function loadTokenSecurely(): Promise<string | null> {
+async function loadItem(key: string): Promise<string | null> {
   if (Platform.OS === "web") {
-    return globalThis.localStorage?.getItem(TOKEN_KEY) ?? null;
+    return globalThis.localStorage?.getItem(key) ?? null;
   }
-  return SecureStore.getItemAsync(TOKEN_KEY);
+  return SecureStore.getItemAsync(key);
 }
 
 export interface MobileUserProfile {
@@ -39,33 +34,43 @@ export interface MobileUserProfile {
 
 interface AuthState {
   accessToken: string | null;
+  refreshToken: string | null;
   user: MobileUserProfile | null;
   hydrated: boolean;
   hydrate: () => Promise<void>;
-  setSession: (token: string, user: MobileUserProfile | null) => Promise<void>;
+  setSession: (token: string, user: MobileUserProfile | null, refreshToken?: string | null) => Promise<void>;
   setUser: (user: MobileUserProfile | null) => void;
   clearSession: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
   accessToken: null,
+  refreshToken: null,
   user: null,
   hydrated: false,
   hydrate: async () => {
     try {
-      const token = await loadTokenSecurely();
-      set({ accessToken: token, hydrated: true });
+      const [token, refresh] = await Promise.all([loadItem(TOKEN_KEY), loadItem(REFRESH_KEY)]);
+      set({ accessToken: token, refreshToken: refresh, hydrated: true });
     } catch {
-      set({ accessToken: null, hydrated: true });
+      set({ accessToken: null, refreshToken: null, hydrated: true });
     }
   },
-  setSession: async (token, user) => {
-    await saveTokenSecurely(token);
-    set({ accessToken: token, user, hydrated: true });
+  setSession: async (token, user, refreshToken = null) => {
+    await saveItem(TOKEN_KEY, token);
+    if (refreshToken !== undefined) {
+      await saveItem(REFRESH_KEY, refreshToken);
+    }
+    set((prev) => ({
+      accessToken: token,
+      refreshToken: refreshToken !== undefined ? refreshToken : prev.refreshToken,
+      user,
+      hydrated: true,
+    }));
   },
   setUser: (user) => set({ user }),
   clearSession: async () => {
-    await saveTokenSecurely(null);
-    set({ accessToken: null, user: null, hydrated: true });
+    await Promise.all([saveItem(TOKEN_KEY, null), saveItem(REFRESH_KEY, null)]);
+    set({ accessToken: null, refreshToken: null, user: null, hydrated: true });
   },
 }));

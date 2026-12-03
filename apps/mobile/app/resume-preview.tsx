@@ -105,7 +105,7 @@ export default function ResumePreviewScreen() {
       const html = buildPrintableHtml(activeVersion.content);
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export Nova Resume PDF" });
+        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export weResume PDF" });
       } else {
         Alert.alert("PDF Ready", `Saved resume PDF to ${uri}`);
       }

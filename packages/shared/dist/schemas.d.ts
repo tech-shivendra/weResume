@@ -61,6 +61,7 @@ export declare const updatePreferencesSchema: z.ZodObject<{
 export declare const connectPlatformSchema: z.ZodObject<{
     handleOrUrl: z.ZodOptional<z.ZodString>;
     authMode: z.ZodOptional<z.ZodEnum<["oauth", "public_handle", "profile_url", "manual_verified"]>>;
+    redirectTo: z.ZodOptional<z.ZodString>;
     manualStats: z.ZodOptional<z.ZodObject<{
         solvedCount: z.ZodOptional<z.ZodNumber>;
         rating: z.ZodOptional<z.ZodNumber>;
@@ -121,6 +122,7 @@ export declare const connectPlatformSchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     handleOrUrl?: string | undefined;
     authMode?: "oauth" | "public_handle" | "profile_url" | "manual_verified" | undefined;
+    redirectTo?: string | undefined;
     manualStats?: {
         solvedCount?: number | undefined;
         rating?: number | undefined;
@@ -139,6 +141,7 @@ export declare const connectPlatformSchema: z.ZodObject<{
 }, {
     handleOrUrl?: string | undefined;
     authMode?: "oauth" | "public_handle" | "profile_url" | "manual_verified" | undefined;
+    redirectTo?: string | undefined;
     manualStats?: {
         solvedCount?: number | undefined;
         rating?: number | undefined;

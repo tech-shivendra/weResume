@@ -1,7 +1,8 @@
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { figmaImages } from "../../src/assets/figmaAssets";
 import { PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
@@ -32,10 +33,11 @@ export default function SignInScreen() {
       if (res.type === "success" && res.url) {
         const parsed = Linking.parse(res.url);
         const token = typeof parsed.queryParams?.token === "string" ? parsed.queryParams.token : null;
+        const refresh = typeof parsed.queryParams?.refresh_token === "string" ? parsed.queryParams.refresh_token : null;
         if (token) {
-          await setSession(token, null);
+          await setSession(token, null, refresh);
           const me = await novaApi.getMe();
-          await setSession(token, me.profile);
+          await setSession(token, me.profile, refresh);
         }
       }
     } catch (err) {
@@ -78,7 +80,7 @@ export default function SignInScreen() {
     setLoading(true);
     try {
       const res = await novaApi.verifyEmailOtp(email.trim(), otpCode.trim(), fullName.trim() || undefined);
-      await setSession(res.accessToken, res.user);
+      await setSession(res.accessToken, res.user, res.refreshToken ?? null);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Invalid or expired verification code.");
     } finally {
@@ -88,7 +90,7 @@ export default function SignInScreen() {
 
   return (
     <NovaScreen>
-      <Text style={styles.brandTag}>N O V A</Text>
+      <Image source={figmaImages.weResumeLogo} style={styles.brandLogo} resizeMode="contain" />
 
       <View style={styles.headlineWrap}>
         <Text style={styles.title}>Your next chapter starts here.</Text>
@@ -216,11 +218,10 @@ export default function SignInScreen() {
 }
 
 const styles = StyleSheet.create({
-  brandTag: {
-    fontFamily: novaFonts.bold,
-    fontSize: 12,
-    letterSpacing: 1.5,
-    color: novaColors.accent,
+  brandLogo: {
+    width: 124,
+    height: 70,
+    alignSelf: "flex-start",
   },
   headlineWrap: {
     gap: 8,

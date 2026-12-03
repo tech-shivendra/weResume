@@ -1,6 +1,6 @@
-# Nova — AI-Powered Career Intelligence Platform
+# weResume — AI-Powered Career Intelligence Platform
 
-Nova is an end-to-end mobile career intelligence platform for Android and iOS built faithfully to the approved **Figma Editorial Direction** design (`QZQdASCYgC394jmJY2tqgx`).
+weResume is an end-to-end mobile career intelligence platform for Android and iOS built faithfully to the approved **Figma Editorial Direction** design (`QZQdASCYgC394jmJY2tqgx`).
 
 ---
 
@@ -8,7 +8,7 @@ Nova is an end-to-end mobile career intelligence platform for Android and iOS bu
 
 Monorepo managed via npm workspaces:
 - **`apps/mobile`** — Expo (React Native + TypeScript + Expo Router), TanStack Query, Zustand, `expo-secure-store`, `react-native-svg`, `@expo-google-fonts/poppins`, `expo-print`, `expo-sharing`, `expo-document-picker`, `expo-web-browser`.
-- **`apps/api`** — Node.js + Express + TypeScript REST API (`/api/v1`), Helmet, CORS, rate-limiting, AES-256-GCM credential encryption, OpenAI server-side SDK, `pdfkit` PDF generator, `pdf-parse` PDF extractor, BullMQ + Redis queue with Postgres/SQLite fallback worker.
+- **`apps/api`** — Node.js + Express + TypeScript REST API (`/api/v1`), Helmet, CORS, rate-limiting, AES-256-GCM credential encryption, Google Gemini API server-side SDK, `pdfkit` PDF generator, `pdf-parse` PDF extractor, BullMQ + Redis queue with Postgres/SQLite fallback worker.
 - **`packages/shared`** — Shared Zod request/response schemas, TypeScript types, explainable Career Readiness rubric, Skill Gap classifier, ATS heuristic evaluator, and Job Match scorer.
 - **`supabase/migrations/`** — Normalized PostgreSQL schema (`0001_initial_schema.sql`) and strict Row Level Security + private Storage buckets (`0002_rls_and_storage.sql`).
 
@@ -51,7 +51,7 @@ Applied in order:
    - Set `CREDENTIALS_ENCRYPTION_KEY` (64 hex chars).
    - For Supabase mode: apply `supabase/migrations/0001_initial_schema.sql` and `0002_rls_and_storage.sql`, then set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `EXPO_PUBLIC_SUPABASE_URL`, and `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
    - Without `SUPABASE_URL`, the backend defaults in development to local persisted SQLite (`.nova-local.sqlite`) so you can run and test immediately.
-   - Add `OPENAI_API_KEY`, `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, `LINKEDIN_CLIENT_ID`/`LINKEDIN_CLIENT_SECRET`, and `REDIS_URL` as available.
+   - Add `GEMINI_API_KEY`, `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, `LINKEDIN_CLIENT_ID`/`LINKEDIN_CLIENT_SECRET`, and `REDIS_URL` as available.
 3. **Run backend API**:
    ```bash
    npm run build
