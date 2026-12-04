@@ -2,10 +2,16 @@ import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, TARGET_ROLES, WORK_MODES } from "@
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
-import { ApiError, novaApi } from "../../src/services/apiClient";
+import {
+  isSupabaseConfigured,
+  loadOnboardingViaSupabase,
+  saveOnboardingViaSupabase,
+} from "../../src/lib/supabase";
+import { ApiError, isNetworkError, novaApi } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -27,58 +33,92 @@ export default function TargetRoleOnboardingScreen() {
   const [integrations, setIntegrations] = useState<Array<Record<string, any>>>([]);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showServerLink, setShowServerLink] = useState(false);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
+
+  function applyPreferences(p: Record<string, any>) {
+    if (p.targetRole) setTargetRole(String(p.targetRole));
+    if (p.customRole) setCustomRole(String(p.customRole));
+    if (p.experienceLevel) setExperienceLevel(String(p.experienceLevel));
+    if (p.customExperience) setCustomExperience(String(p.customExperience));
+    if (p.country) setCountry(String(p.country));
+    if (p.preferredCity) setPreferredCity(String(p.preferredCity));
+    if (p.workMode) setWorkMode(p.workMode);
+    if (p.employmentType) setEmploymentType(p.employmentType);
+  }
+
+  async function loadInitialOnboarding() {
+    try {
+      const [me, intRes] = await Promise.all([novaApi.getMe(), novaApi.getIntegrations()]);
+      setFullName(me.profile.fullName ?? "");
+      setStep(Math.max(2, Math.min(6, me.profile.onboardingStep || 2)));
+      applyPreferences(me.preferences as Record<string, any>);
+      setIntegrations(intRes.integrations);
+      setConnectedCount(intRes.integrations.filter((i) => i.account?.status === "connected").length);
+      setShowServerLink(false);
+    } catch {
+      const fallback = await loadOnboardingViaSupabase().catch(() => null);
+      if (fallback) {
+        setFullName(fallback.profile.fullName ?? "");
+        setStep(Math.max(2, Math.min(6, fallback.profile.onboardingStep || 2)));
+        applyPreferences(fallback.preferences as Record<string, any>);
+      }
+    }
+  }
 
   useEffect(() => {
-    let active = true;
-    Promise.all([novaApi.getMe(), novaApi.getIntegrations()])
-      .then(([me, intRes]) => {
-        if (!active) return;
-        const p = me.preferences as Record<string, any>;
-        setFullName(me.profile.fullName ?? "");
-        setStep(Math.max(2, Math.min(6, me.profile.onboardingStep || 2)));
-        if (p.targetRole) setTargetRole(String(p.targetRole));
-        if (p.customRole) setCustomRole(String(p.customRole));
-        if (p.experienceLevel) setExperienceLevel(String(p.experienceLevel));
-        if (p.customExperience) setCustomExperience(String(p.customExperience));
-        if (p.country) setCountry(String(p.country));
-        if (p.preferredCity) setPreferredCity(String(p.preferredCity));
-        if (p.workMode) setWorkMode(p.workMode);
-        if (p.employmentType) setEmploymentType(p.employmentType);
-        setIntegrations(intRes.integrations);
-        setConnectedCount(intRes.integrations.filter((i) => i.account?.status === "connected").length);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
+    void loadInitialOnboarding();
   }, []);
 
   async function savePreferencesAndAdvance(nextStep: number) {
     setErrorMsg(null);
+    setShowServerLink(false);
     if (targetRole === "Custom role" && !customRole.trim()) {
       setErrorMsg("Enter your custom target role.");
       return;
     }
+    const prefPayload = {
+      targetRole,
+      customRole: targetRole === "Custom role" ? customRole.trim() : null,
+      experienceLevel,
+      customExperience: experienceLevel === "Custom" ? customExperience.trim() : null,
+      country: country.trim() || "India",
+      preferredCity: preferredCity.trim() || null,
+      workMode,
+      employmentType,
+    };
+    const cleanName = fullName.trim() || undefined;
+
     setSaving(true);
     try {
-      await novaApi.updatePreferences({
-        targetRole,
-        customRole: targetRole === "Custom role" ? customRole.trim() : null,
-        experienceLevel,
-        customExperience: experienceLevel === "Custom" ? customExperience.trim() : null,
-        country: country.trim() || "India",
-        preferredCity: preferredCity.trim() || null,
-        workMode,
-        employmentType,
-      });
+      await novaApi.updatePreferences(prefPayload);
       const res = await novaApi.updateProfile({
-        fullName: fullName.trim() || undefined,
+        fullName: cleanName,
         onboardingStep: nextStep,
       });
       setUser(res.profile);
       setStep(nextStep);
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Could not save onboarding progress.");
+      if (isNetworkError(err) && isSupabaseConfigured()) {
+        try {
+          const savedProfile = await saveOnboardingViaSupabase({
+            fullName: cleanName,
+            onboardingStep: nextStep,
+            preferences: prefPayload,
+          });
+          setUser(savedProfile);
+          setStep(nextStep);
+          return;
+        } catch (sbErr) {
+          setErrorMsg(sbErr instanceof Error ? sbErr.message : "Could not save onboarding progress.");
+          setShowServerLink(true);
+          return;
+        }
+      }
+      if (isNetworkError(err)) {
+        setShowServerLink(true);
+      }
+      setErrorMsg(err instanceof Error ? err.message : "Could not save onboarding progress.");
     } finally {
       setSaving(false);
     }
@@ -87,17 +127,41 @@ export default function TargetRoleOnboardingScreen() {
   async function finishOnboarding() {
     setSaving(true);
     setErrorMsg(null);
+    setShowServerLink(false);
+    const cleanName = fullName.trim() || undefined;
+    const headline = targetRole === "Custom role" && customRole ? customRole : targetRole;
+
     try {
       const res = await novaApi.updateProfile({
-        fullName: fullName.trim() || undefined,
-        headline: targetRole === "Custom role" && customRole ? customRole : targetRole,
+        fullName: cleanName,
+        headline,
         onboardingStep: 6,
         onboardingCompleted: true,
       });
       setUser(res.profile);
       router.replace("/(tabs)");
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : "Failed to complete onboarding.");
+      if (isNetworkError(err) && isSupabaseConfigured()) {
+        try {
+          const savedProfile = await saveOnboardingViaSupabase({
+            fullName: cleanName,
+            headline,
+            onboardingStep: 6,
+            onboardingCompleted: true,
+          });
+          setUser(savedProfile);
+          router.replace("/(tabs)");
+          return;
+        } catch (sbErr) {
+          setErrorMsg(sbErr instanceof Error ? sbErr.message : "Failed to complete onboarding.");
+          setShowServerLink(true);
+          return;
+        }
+      }
+      if (isNetworkError(err)) {
+        setShowServerLink(true);
+      }
+      setErrorMsg(err instanceof Error ? err.message : "Failed to complete onboarding.");
     } finally {
       setSaving(false);
     }
@@ -105,8 +169,45 @@ export default function TargetRoleOnboardingScreen() {
 
   const displayStep = Math.min(4, Math.max(1, step - 1));
 
+  const footerContent = (
+    <>
+      {errorMsg ? (
+        <View style={styles.footerErrorWrap}>
+          <Text style={styles.errorText}>{errorMsg}</Text>
+          {showServerLink ? (
+            <Pressable onPress={() => setServerModalOpen(true)}>
+              <Text style={styles.serverFixLink}>Configure API Server URL</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {step <= 3 ? (
+        <PrimaryButton
+          title="Continue to connections"
+          onPress={() => void savePreferencesAndAdvance(4)}
+          loading={saving}
+        />
+      ) : null}
+
+      {step === 4 ? (
+        <>
+          <PrimaryButton title="Review initial profile" onPress={() => setStep(5)} />
+          <SecondaryButton title="Skip for now" onPress={() => setStep(5)} />
+        </>
+      ) : null}
+
+      {step >= 5 ? (
+        <>
+          <PrimaryButton title="Open weResume dashboard" onPress={finishOnboarding} loading={saving} />
+          <SecondaryButton title="Edit preferences" onPress={() => setStep(2)} />
+        </>
+      ) : null}
+    </>
+  );
+
   return (
-    <NovaScreen>
+    <NovaScreen footer={footerContent}>
       <NovaEyebrow>{`ONBOARDING  ·  STEP 0${displayStep} OF 04`}</NovaEyebrow>
 
       {step <= 3 ? (
@@ -211,14 +312,6 @@ export default function TargetRoleOnboardingScreen() {
             </View>
             <Text style={styles.helperNote}>You can change this any time.</Text>
           </NovaCard>
-
-          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-
-          <PrimaryButton
-            title="Continue to connections"
-            onPress={() => void savePreferencesAndAdvance(4)}
-            loading={saving}
-          />
         </>
       ) : null}
 
@@ -257,9 +350,6 @@ export default function TargetRoleOnboardingScreen() {
             </View>
             <SecondaryButton title="Explore all 8 platforms" onPress={() => router.push("/integrations")} />
           </NovaCard>
-
-          <PrimaryButton title="Review initial profile" onPress={() => setStep(5)} />
-          <SecondaryButton title="Skip for now" onPress={() => setStep(5)} />
         </>
       ) : null}
 
@@ -291,13 +381,18 @@ export default function TargetRoleOnboardingScreen() {
             <Text style={styles.missingItem}>• Add projects, education, and experience to raise readiness</Text>
             <Text style={styles.missingItem}>• Generate your first living resume from the Resume tab</Text>
           </NovaCard>
-
-          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-
-          <PrimaryButton title="Open weResume dashboard" onPress={finishOnboarding} loading={saving} />
-          <SecondaryButton title="Edit preferences" onPress={() => setStep(2)} />
         </>
       ) : null}
+
+      <ApiServerModal
+        visible={serverModalOpen}
+        onClose={() => setServerModalOpen(false)}
+        onSaved={() => {
+          setErrorMsg(null);
+          setShowServerLink(false);
+          void loadInitialOnboarding();
+        }}
+      />
     </NovaScreen>
   );
 }
@@ -370,5 +465,14 @@ const styles = StyleSheet.create({
     fontFamily: novaFonts.medium,
     fontSize: 12,
     color: novaColors.danger,
+  },
+  footerErrorWrap: {
+    gap: 4,
+  },
+  serverFixLink: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 12,
+    color: novaColors.accent,
+    textDecorationLine: "underline",
   },
 });

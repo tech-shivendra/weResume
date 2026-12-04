@@ -3,10 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
-import { ApiError, novaApi } from "../../src/services/apiClient";
+import { ApiError, getApiBaseUrl, novaApi } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -18,6 +19,7 @@ export default function ProfileAndSettingsScreen() {
   const [selectedAccount, setSelectedAccount] = useState<Record<string, any> | null>(null);
   const [editPrefsOpen, setEditPrefsOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
   const [fullNameDraft, setFullNameDraft] = useState("");
   const [headlineDraft, setHeadlineDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("Frontend Developer");
@@ -247,6 +249,11 @@ export default function ProfileAndSettingsScreen() {
       {/* Privacy and security matching Figma 2:154 */}
       <NovaCard>
         <Text style={styles.cardTitle}>Privacy and security</Text>
+        <Pressable onPress={() => setServerModalOpen(true)}>
+          <Text style={styles.privacyItem}>
+            API server ({getApiBaseUrl().replace("/api/v1", "")})
+          </Text>
+        </Pressable>
         <Pressable onPress={() => router.push("/profile-details")}>
           <Text style={styles.privacyItem}>Data permissions & provenance</Text>
         </Pressable>
@@ -349,6 +356,14 @@ export default function ProfileAndSettingsScreen() {
           </View>
         </View>
       </Modal>
+
+      <ApiServerModal
+        visible={serverModalOpen}
+        onClose={() => setServerModalOpen(false)}
+        onSaved={() => {
+          void queryClient.invalidateQueries();
+        }}
+      />
     </NovaScreen>
   );
 }

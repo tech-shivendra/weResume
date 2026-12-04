@@ -177,3 +177,157 @@ export async function completeAuthCallbackUrl(
 
   return { ok: false, error: "Authentication response did not include a valid session." };
 }
+
+function createAuthedSupabaseClient(accessToken: string): SupabaseClient | null {
+  if (!isSupabaseConfigured()) return null;
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
+    global: {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  });
+}
+
+async function resolveAuthedSupabaseContext(): Promise<{
+  client: SupabaseClient;
+  userId: string;
+  email: string | null;
+} | null> {
+  const { accessToken, user } = useAuthStore.getState();
+  if (!accessToken) return null;
+  const client = createAuthedSupabaseClient(accessToken);
+  if (!client) return null;
+
+  let userId = user?.id ?? null;
+  let email = user?.email ?? null;
+  if (!userId) {
+    const { data, error } = await client.auth.getUser(accessToken);
+    if (error || !data.user) return null;
+    userId = data.user.id;
+    email = data.user.email ?? null;
+  }
+
+  return { client, userId, email };
+}
+
+function mapSupabaseProfileRow(row: Record<string, any>, fallbackEmail?: string | null): MobileUserProfile {
+  return {
+    id: String(row.id),
+    fullName: (row.full_name as string | null | undefined) ?? null,
+    email: (row.email as string | null | undefined) ?? fallbackEmail ?? null,
+    avatarUrl: (row.avatar_url as string | null | undefined) ?? null,
+    headline: (row.headline as string | null | undefined) ?? null,
+    onboardingStep: typeof row.onboarding_step === "number" ? row.onboarding_step : 1,
+    onboardingCompletedAt: (row.onboarding_completed_at as string | null | undefined) ?? null,
+  };
+}
+
+export async function loadOnboardingViaSupabase(): Promise<{
+  profile: MobileUserProfile;
+  preferences: Record<string, unknown>;
+} | null> {
+  const ctx = await resolveAuthedSupabaseContext();
+  if (!ctx) return null;
+
+  const [{ data: profileRow }, { data: prefsRow }] = await Promise.all([
+    ctx.client.from("profiles").select("*").eq("id", ctx.userId).maybeSingle(),
+    ctx.client.from("user_preferences").select("*").eq("user_id", ctx.userId).maybeSingle(),
+  ]);
+
+  const fallbackProfile =
+    useAuthStore.getState().user ?? {
+      id: ctx.userId,
+      fullName: null,
+      email: ctx.email,
+      avatarUrl: null,
+      headline: null,
+      onboardingStep: 1,
+      onboardingCompletedAt: null,
+    };
+
+  return {
+    profile: profileRow ? mapSupabaseProfileRow(profileRow, ctx.email) : fallbackProfile,
+    preferences: prefsRow
+      ? {
+          targetRole: prefsRow.target_role,
+          customRole: prefsRow.custom_role,
+          experienceLevel: prefsRow.experience_level,
+          customExperience: prefsRow.custom_experience,
+          country: prefsRow.country,
+          preferredCity: prefsRow.preferred_city,
+          workMode: prefsRow.work_mode,
+          employmentType: prefsRow.employment_type,
+        }
+      : {},
+  };
+}
+
+export async function saveOnboardingViaSupabase(input: {
+  fullName?: string;
+  headline?: string;
+  onboardingStep?: number;
+  onboardingCompleted?: boolean;
+  preferences?: {
+    targetRole: string;
+    customRole: string | null;
+    experienceLevel: string;
+    customExperience: string | null;
+    country: string;
+    preferredCity: string | null;
+    workMode: string;
+    employmentType: string | null;
+  };
+}): Promise<MobileUserProfile> {
+  const ctx = await resolveAuthedSupabaseContext();
+  if (!ctx) {
+    throw new Error("Missing active Supabase session.");
+  }
+
+  const profilePatch: Record<string, unknown> = {
+    id: ctx.userId,
+    email: ctx.email,
+    ...(input.fullName !== undefined ? { full_name: input.fullName } : {}),
+    ...(input.headline !== undefined ? { headline: input.headline } : {}),
+    ...(input.onboardingStep !== undefined ? { onboarding_step: input.onboardingStep } : {}),
+    ...(input.onboardingCompleted ? { onboarding_completed_at: new Date().toISOString() } : {}),
+  };
+
+  const { data: savedProfile, error: profileErr } = await ctx.client
+    .from("profiles")
+    .upsert(profilePatch, { onConflict: "id" })
+    .select("*")
+    .single();
+  if (profileErr || !savedProfile) {
+    throw new Error(profileErr?.message || "Could not save profile to Supabase.");
+  }
+
+  if (input.preferences) {
+    const { error: prefErr } = await ctx.client.from("user_preferences").upsert(
+      {
+        user_id: ctx.userId,
+        target_role: input.preferences.targetRole,
+        custom_role: input.preferences.customRole,
+        experience_level: input.preferences.experienceLevel,
+        custom_experience: input.preferences.customExperience,
+        country: input.preferences.country,
+        preferred_city: input.preferences.preferredCity,
+        work_mode: input.preferences.workMode,
+        employment_type: input.preferences.employmentType,
+      },
+      { onConflict: "user_id" },
+    );
+    if (prefErr) {
+      throw new Error(prefErr.message);
+    }
+  }
+
+  await ctx.client.from("career_profiles").upsert({ user_id: ctx.userId }, { onConflict: "user_id" });
+
+  return mapSupabaseProfileRow(savedProfile, ctx.email);
+}

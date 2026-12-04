@@ -12,8 +12,8 @@ export function normalizeApiBaseUrl(rawUrl: string): string {
 function resolveDefaultApiBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_URL;
   if (configured) return normalizeApiBaseUrl(configured);
-  // Android emulator maps host localhost to 10.0.2.2
-  if (Platform.OS === "android" && !Constants.isDevice) {
+  // Only map localhost to 10.0.2.2 when explicitly running on an Android emulator
+  if (Platform.OS === "android" && Constants.isDevice === false) {
     return "http://10.0.2.2:4000/api/v1";
   }
   return "http://localhost:4000/api/v1";

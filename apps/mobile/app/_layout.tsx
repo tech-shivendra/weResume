@@ -17,6 +17,7 @@ import {
   completeAuthCallbackUrl,
   getMobileSupabaseClient,
   isAuthCallbackUrl,
+  loadOnboardingViaSupabase,
 } from "../src/lib/supabase";
 import { ApiError, isNetworkError, novaApi } from "../src/services/apiClient";
 import { useAuthStore } from "../src/stores/authStore";
@@ -69,6 +70,11 @@ function AuthRouterGate() {
           return;
         }
         if (isNetworkError(err)) {
+          const loaded = await loadOnboardingViaSupabase().catch(() => null);
+          if (active && loaded?.profile) {
+            setUser(loaded.profile);
+            return;
+          }
           const client = getMobileSupabaseClient();
           if (client) {
             const { data } = await client.auth.getUser(accessToken);

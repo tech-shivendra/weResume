@@ -1,8 +1,9 @@
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
-import { Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { figmaImages } from "../../src/assets/figmaAssets";
+import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
@@ -17,7 +18,6 @@ import {
   ApiError,
   getApiBaseUrl,
   isNetworkError,
-  normalizeApiBaseUrl,
   novaApi,
 } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
@@ -26,7 +26,7 @@ import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 WebBrowser.maybeCompleteAuthSession();
 
 export default function SignInScreen() {
-  const { setSession, apiBaseUrlOverride, setApiBaseUrlOverride } = useAuthStore();
+  const { setSession } = useAuthStore();
   const [mode, setMode] = useState<"linkedin" | "email">("linkedin");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -36,54 +36,9 @@ export default function SignInScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-
   const [serverModalOpen, setServerModalOpen] = useState(false);
-  const [serverUrlDraft, setServerUrlDraft] = useState(apiBaseUrlOverride ?? getApiBaseUrl());
-  const [serverStatusMsg, setServerStatusMsg] = useState<string | null>(null);
-  const [testingServer, setTestingServer] = useState(false);
 
   const activeApiUrl = getApiBaseUrl();
-
-  async function openServerConfigModal() {
-    setServerUrlDraft(apiBaseUrlOverride ?? getApiBaseUrl());
-    setServerStatusMsg(null);
-    setServerModalOpen(true);
-  }
-
-  async function handleSaveServerUrl() {
-    setTestingServer(true);
-    setServerStatusMsg(null);
-    try {
-      const normalized = normalizeApiBaseUrl(serverUrlDraft);
-      if (!normalized || !/^https?:\/\/.+/i.test(normalized)) {
-        setServerStatusMsg("Enter a valid http:// or https:// server URL.");
-        return;
-      }
-      const health = await novaApi.checkHealth(normalized);
-      await setApiBaseUrlOverride(normalized);
-      setServerStatusMsg(
-        `Connected (${health.databaseMode ?? "ok"} mode). LinkedIn: ${
-          health.features?.linkedinOidcConfigured ? "ready" : "off"
-        }.`,
-      );
-      setErrorMsg(null);
-      setServerModalOpen(false);
-    } catch (err) {
-      setServerStatusMsg(
-        err instanceof Error
-          ? `${err.message}. Check that the API is running and reachable from this device.`
-          : "Could not reach that server URL.",
-      );
-    } finally {
-      setTestingServer(false);
-    }
-  }
-
-  async function handleResetServerUrl() {
-    await setApiBaseUrlOverride(null);
-    setServerUrlDraft(getApiBaseUrl());
-    setServerStatusMsg("Reset to default server URL.");
-  }
 
   async function handleLinkedInSignIn() {
     setErrorMsg(null);
@@ -391,7 +346,7 @@ export default function SignInScreen() {
         </NovaCard>
       )}
 
-      <Pressable accessibilityRole="button" onPress={openServerConfigModal} style={styles.serverLinkWrap}>
+      <Pressable accessibilityRole="button" onPress={() => setServerModalOpen(true)} style={styles.serverLinkWrap}>
         <Text style={styles.serverLinkText}>API Server: {activeApiUrl.replace("/api/v1", "")} (Change)</Text>
       </Pressable>
 
@@ -399,36 +354,11 @@ export default function SignInScreen() {
         By continuing, you agree to our Terms and Privacy Policy.
       </Text>
 
-      <Modal visible={serverModalOpen} transparent animationType="fade" onRequestClose={() => setServerModalOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.cardTitle}>weResume API Server</Text>
-            <Text style={styles.cardBody}>
-              Enter your running weResume API URL (for example an https:// deployment or local Wi-Fi URL like
-              http://192.168.1.5:4000). Email login works directly with Supabase even offline.
-            </Text>
-            <TextInput
-              value={serverUrlDraft}
-              onChangeText={setServerUrlDraft}
-              placeholder="https://your-api.example.com"
-              placeholderTextColor={novaColors.textMuted}
-              style={styles.input}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {serverStatusMsg ? <Text style={styles.infoText}>{serverStatusMsg}</Text> : null}
-            <PrimaryButton title="Test & Save" onPress={handleSaveServerUrl} loading={testingServer} />
-            <SecondaryButton title="Reset to Default" onPress={handleResetServerUrl} disabled={testingServer} />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setServerModalOpen(false)}
-              style={styles.switchWrap}
-            >
-              <Text style={styles.switchText}>Close</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      <ApiServerModal
+        visible={serverModalOpen}
+        onClose={() => setServerModalOpen(false)}
+        onSaved={() => setErrorMsg(null)}
+      />
     </NovaScreen>
   );
 }
@@ -537,20 +467,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: novaColors.textMuted,
     textDecorationLine: "underline",
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(37, 25, 35, 0.45)",
-    justifyContent: "center",
-    padding: 20,
-  },
-  modalCard: {
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.card,
-    padding: 18,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: novaColors.border,
   },
   terms: {
     fontFamily: novaFonts.regular,

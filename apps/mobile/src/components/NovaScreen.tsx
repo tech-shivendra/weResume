@@ -16,6 +16,7 @@ import { novaColors, novaSpacing } from "../theme/tokens";
 
 interface NovaScreenProps {
   children: React.ReactNode;
+  footer?: React.ReactNode;
   scroll?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
@@ -25,6 +26,7 @@ interface NovaScreenProps {
 
 export function NovaScreen({
   children,
+  footer,
   scroll = true,
   refreshing = false,
   onRefresh,
@@ -39,7 +41,7 @@ export function NovaScreen({
         imageStyle={styles.ambientImage}
         resizeMode="cover"
       />
-      <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+      <SafeAreaView style={styles.safeArea} edges={footer ? ["top", "left", "right", "bottom"] : ["top", "left", "right"]}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -47,7 +49,11 @@ export function NovaScreen({
           {scroll ? (
             <ScrollView
               style={styles.flex}
-              contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPadding }, contentStyle]}
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingBottom: footer ? 16 : bottomPadding },
+                contentStyle,
+              ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               refreshControl={
@@ -65,6 +71,7 @@ export function NovaScreen({
           ) : (
             <View style={[styles.flex, styles.nonScrollContent, contentStyle]}>{children}</View>
           )}
+          {footer ? <View style={styles.footerBar}>{footer}</View> : null}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
@@ -102,5 +109,14 @@ const styles = StyleSheet.create({
   nonScrollContent: {
     paddingHorizontal: novaSpacing.screenHorizontal,
     paddingTop: novaSpacing.screenTop,
+  },
+  footerBar: {
+    paddingHorizontal: novaSpacing.screenHorizontal,
+    paddingTop: 12,
+    paddingBottom: 14,
+    gap: 8,
+    backgroundColor: novaColors.surface,
+    borderTopWidth: 1,
+    borderTopColor: novaColors.border,
   },
 });
