@@ -23,7 +23,8 @@
       "expo-router",
       "expo-font",
       "expo-secure-store",
-      "expo-web-browser"
+      "expo-web-browser",
+      "./plugins/withAndroidCleartextTraffic.js"
     ],
     "experiments": {
       "typedRoutes": true

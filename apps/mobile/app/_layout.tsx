@@ -6,12 +6,19 @@ import {
   useFonts,
 } from "@expo-google-fonts/poppins";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as Linking from "expo-linking";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { novaApi } from "../src/services/apiClient";
+import {
+  buildFallbackUserProfile,
+  completeAuthCallbackUrl,
+  getMobileSupabaseClient,
+  isAuthCallbackUrl,
+} from "../src/lib/supabase";
+import { ApiError, isNetworkError, novaApi } from "../src/services/apiClient";
 import { useAuthStore } from "../src/stores/authStore";
 import { novaColors } from "../src/theme/tokens";
 
@@ -34,6 +41,20 @@ function AuthRouterGate() {
   }, [hydrate]);
 
   useEffect(() => {
+    const sub = Linking.addEventListener("url", ({ url }) => {
+      if (isAuthCallbackUrl(url)) {
+        void completeAuthCallbackUrl(url);
+      }
+    });
+    void Linking.getInitialURL().then((initialUrl) => {
+      if (initialUrl && isAuthCallbackUrl(initialUrl)) {
+        void completeAuthCallbackUrl(initialUrl);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
     if (!hydrated || !accessToken || user) return;
     let active = true;
     novaApi
@@ -41,8 +62,21 @@ function AuthRouterGate() {
       .then((res) => {
         if (active) setUser(res.profile);
       })
-      .catch(() => {
-        if (active) void clearSession();
+      .catch(async (err) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 401) {
+          await clearSession();
+          return;
+        }
+        if (isNetworkError(err)) {
+          const client = getMobileSupabaseClient();
+          if (client) {
+            const { data } = await client.auth.getUser(accessToken);
+            if (active && data.user) {
+              setUser(buildFallbackUserProfile(data.user));
+            }
+          }
+        }
       });
     return () => {
       active = false;
@@ -52,7 +86,12 @@ function AuthRouterGate() {
   useEffect(() => {
     if (!hydrated) return;
     const inAuthGroup = segments[0] === "(auth)";
+    const inAuthCallback = segments[0] === "auth";
     const inOnboardingGroup = segments[0] === "(onboarding)";
+
+    if (inAuthCallback) {
+      return;
+    }
 
     if (!accessToken) {
       if (!inAuthGroup) {
@@ -99,6 +138,7 @@ export default function RootLayout() {
         <AuthRouterGate />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: novaColors.background } }}>
           <Stack.Screen name="(auth)" />
+          <Stack.Screen name="auth/callback" />
           <Stack.Screen name="(onboarding)" />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="integrations" />

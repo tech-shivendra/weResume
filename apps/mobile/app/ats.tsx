@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
 import { NovaScreen } from "../src/components/NovaScreen";
-import { API_BASE_URL, ApiError, novaApi } from "../src/services/apiClient";
+import { ApiError, getApiBaseUrl, novaApi } from "../src/services/apiClient";
 import { useAuthStore } from "../src/stores/authStore";
 import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
 
@@ -59,7 +59,7 @@ export default function AtsAnalyzerScreen() {
           type: "application/pdf",
         } as unknown as Blob);
 
-        const resp = await fetch(`${API_BASE_URL}/ats/analyze`, {
+        const resp = await fetch(`${getApiBaseUrl()}/ats/analyze`, {
           method: "POST",
           headers: { Authorization: `Bearer ${accessToken ?? ""}` },
           body: form,

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { getStore } from "../../db/index.js";
@@ -14,6 +14,7 @@ const router = Router();
 const emailOtpRequestSchema = z.object({
   email: z.string().trim().email(),
   fullName: z.string().trim().min(1).max(120).optional(),
+  emailRedirectTo: z.string().trim().min(3).max(500).optional(),
 });
 
 const emailOtpVerifySchema = z.object({
@@ -122,8 +123,12 @@ async function issueSupabaseSessionForVerifiedEmail(
 
 router.post("/email/request-otp", validateBody(emailOtpRequestSchema), async (req, res, next) => {
   try {
-    const { email, fullName } = req.body as z.infer<typeof emailOtpRequestSchema>;
+    const { email, fullName, emailRedirectTo } = req.body as z.infer<typeof emailOtpRequestSchema>;
     const store = getStore();
+
+    if (emailRedirectTo && !isAllowedRedirectUri(emailRedirectTo)) {
+      throw new AppError(400, "Invalid emailRedirectTo URI.");
+    }
 
     if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
       const client = createAnonSupabaseClient();
@@ -131,6 +136,7 @@ router.post("/email/request-otp", validateBody(emailOtpRequestSchema), async (re
         email: email.trim().toLowerCase(),
         options: {
           shouldCreateUser: true,
+          emailRedirectTo: emailRedirectTo ?? `${env.mobileDeepLinkScheme}auth/callback`,
           ...(fullName ? { data: { full_name: fullName } } : {}),
         },
       });
@@ -138,7 +144,7 @@ router.post("/email/request-otp", validateBody(emailOtpRequestSchema), async (re
       res.json({
         sent: true,
         mode: "supabase",
-        message: "Check your email for the 6-digit verification code or magic link.",
+        message: "Check your email for the 6-digit verification code or confirmation link.",
       });
       return;
     }
@@ -232,6 +238,103 @@ router.post("/refresh", validateBody(refreshSchema), async (req, res, next) => {
   }
 });
 
+export async function completeLinkedInAuthWithSavedState(params: {
+  code?: string;
+  oauthError?: string;
+  oauthErrorDescription?: string;
+  savedState: { redirectTo?: string | null };
+  redirectUri: string;
+  res: Response;
+}): Promise<void> {
+  const { code, oauthError, oauthErrorDescription, savedState, redirectUri, res } = params;
+
+  if (oauthError) {
+    const msg = oauthErrorDescription || oauthError || "LinkedIn sign-in was cancelled.";
+    if (savedState.redirectTo && isAllowedRedirectUri(savedState.redirectTo)) {
+      const target = new URL(savedState.redirectTo);
+      target.searchParams.set("error", msg);
+      res.redirect(target.toString());
+      return;
+    }
+    throw new AppError(400, msg);
+  }
+
+  if (!code) {
+    throw new AppError(400, "Missing LinkedIn authorization code.");
+  }
+
+  const store = getStore();
+  const tokenRes = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      client_id: env.linkedinClientId,
+      client_secret: env.linkedinClientSecret,
+    }).toString(),
+  });
+  const tokenJson = (await tokenRes.json()) as {
+    access_token?: string;
+    error?: string;
+    error_description?: string;
+  };
+  if (!tokenRes.ok || !tokenJson.access_token) {
+    throw new AppError(
+      400,
+      tokenJson.error_description || tokenJson.error || "LinkedIn OpenID token exchange failed.",
+    );
+  }
+
+  const userRes = await fetch("https://api.linkedin.com/v2/userinfo", {
+    headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+  });
+  const claims = (await userRes.json()) as { email?: string; name?: string; picture?: string; sub?: string };
+  if (!claims.email) {
+    throw new AppError(400, "LinkedIn did not grant an email claim required for sign-in.");
+  }
+
+  let accessToken = "";
+  let refreshToken: string | undefined;
+  let userProfile;
+
+  if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+    const issued = await issueSupabaseSessionForVerifiedEmail(
+      store,
+      claims.email,
+      claims.name ?? null,
+      claims.picture ?? null,
+    );
+    accessToken = issued.accessToken;
+    refreshToken = issued.refreshToken;
+    userProfile = issued.user;
+  } else {
+    const profile = await store.createOrGetLocalUser(claims.email, claims.name ?? null, claims.picture ?? null);
+    const sessionId = crypto.randomUUID();
+    await store.createLocalSession(sessionId, profile.id, new Date(Date.now() + 7 * 86400 * 1000).toISOString());
+    accessToken = signLocalJwt({ sub: profile.id, sid: sessionId, email: profile.email ?? undefined });
+    userProfile = profile;
+  }
+
+  if (savedState.redirectTo && isAllowedRedirectUri(savedState.redirectTo)) {
+    const target = new URL(savedState.redirectTo);
+    target.searchParams.set("token", accessToken);
+    if (refreshToken) {
+      target.searchParams.set("refresh_token", refreshToken);
+    }
+    res.redirect(target.toString());
+    return;
+  }
+
+  res.json({
+    accessToken,
+    ...(refreshToken ? { refreshToken } : {}),
+    user: userProfile,
+    notice: "Signed in with LinkedIn OpenID Connect.",
+  });
+}
+
 router.get("/linkedin/start", async (req, res, next) => {
   try {
     const store = getStore();
@@ -268,7 +371,7 @@ router.get("/linkedin/start", async (req, res, next) => {
     const url = new URL("https://www.linkedin.com/oauth/v2/authorization");
     url.searchParams.set("response_type", "code");
     url.searchParams.set("client_id", env.linkedinClientId);
-    url.searchParams.set("redirect_uri", `${env.appBaseUrl}/api/v1/auth/linkedin/callback`);
+    url.searchParams.set("redirect_uri", env.linkedinAuthRedirectUri);
     url.searchParams.set("scope", "openid profile email");
     url.searchParams.set("state", state);
 
@@ -282,7 +385,11 @@ router.get("/linkedin/callback", async (req, res, next) => {
   try {
     const code = String(req.query.code ?? "");
     const state = String(req.query.state ?? "");
-    if (!code || !state) {
+    const oauthError = typeof req.query.error === "string" ? req.query.error : undefined;
+    const oauthErrorDescription =
+      typeof req.query.error_description === "string" ? req.query.error_description : undefined;
+
+    if (!state || (!code && !oauthError)) {
       throw new AppError(400, "Missing OAuth code or state.");
     }
 
@@ -292,67 +399,13 @@ router.get("/linkedin/callback", async (req, res, next) => {
       throw new AppError(400, "Invalid or expired LinkedIn OAuth state.");
     }
 
-    const tokenRes = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: `${env.appBaseUrl}/api/v1/auth/linkedin/callback`,
-        client_id: env.linkedinClientId,
-        client_secret: env.linkedinClientSecret,
-      }).toString(),
-    });
-    const tokenJson = (await tokenRes.json()) as { access_token?: string };
-    if (!tokenRes.ok || !tokenJson.access_token) {
-      throw new AppError(400, "LinkedIn OpenID exchange failed.");
-    }
-
-    const userRes = await fetch("https://api.linkedin.com/v2/userinfo", {
-      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-    });
-    const claims = (await userRes.json()) as { email?: string; name?: string; picture?: string; sub?: string };
-    if (!claims.email) {
-      throw new AppError(400, "LinkedIn did not grant an email claim required for sign-in.");
-    }
-
-    let accessToken = "";
-    let refreshToken: string | undefined;
-    let userProfile;
-
-    if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
-      const issued = await issueSupabaseSessionForVerifiedEmail(
-        store,
-        claims.email,
-        claims.name ?? null,
-        claims.picture ?? null,
-      );
-      accessToken = issued.accessToken;
-      refreshToken = issued.refreshToken;
-      userProfile = issued.user;
-    } else {
-      const profile = await store.createOrGetLocalUser(claims.email, claims.name ?? null, claims.picture ?? null);
-      const sessionId = crypto.randomUUID();
-      await store.createLocalSession(sessionId, profile.id, new Date(Date.now() + 7 * 86400 * 1000).toISOString());
-      accessToken = signLocalJwt({ sub: profile.id, sid: sessionId, email: profile.email ?? undefined });
-      userProfile = profile;
-    }
-
-    if (savedState.redirectTo && isAllowedRedirectUri(savedState.redirectTo)) {
-      const target = new URL(savedState.redirectTo);
-      target.searchParams.set("token", accessToken);
-      if (refreshToken) {
-        target.searchParams.set("refresh_token", refreshToken);
-      }
-      res.redirect(target.toString());
-      return;
-    }
-
-    res.json({
-      accessToken,
-      ...(refreshToken ? { refreshToken } : {}),
-      user: userProfile,
-      notice: "Signed in with LinkedIn OpenID Connect.",
+    await completeLinkedInAuthWithSavedState({
+      code,
+      oauthError,
+      oauthErrorDescription,
+      savedState,
+      redirectUri: env.linkedinAuthRedirectUri,
+      res,
     });
   } catch (err) {
     next(err);

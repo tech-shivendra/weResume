@@ -26,6 +26,7 @@ const envSchema = z.object({
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_REDIRECT_URI: z.string().optional(),
+  LINKEDIN_AUTH_REDIRECT_URI: z.string().optional(),
   REDIS_URL: z.string().optional(),
   JOB_FEED_API_URL: z.string().optional(),
   JOB_FEED_API_KEY: z.string().optional(),
@@ -84,6 +85,10 @@ export const env = {
   linkedinClientSecret: parsed.LINKEDIN_CLIENT_SECRET || "",
   linkedinRedirectUri:
     parsed.LINKEDIN_REDIRECT_URI || `${parsed.APP_BASE_URL}/api/v1/integrations/linkedin/callback`,
+  linkedinAuthRedirectUri:
+    parsed.LINKEDIN_AUTH_REDIRECT_URI ||
+    parsed.LINKEDIN_REDIRECT_URI ||
+    `${parsed.APP_BASE_URL}/api/v1/auth/linkedin/callback`,
   redisUrl: parsed.REDIS_URL || "",
   jobFeedApiUrl: parsed.JOB_FEED_API_URL || "",
   jobFeedApiKey: parsed.JOB_FEED_API_KEY || "",

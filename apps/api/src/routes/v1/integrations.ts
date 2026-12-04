@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { connectPlatformSchema } from "@nova/shared";
+import { env } from "../../config/env.js";
 import { getConnector, listPlatformDescriptors } from "../../connectors/registry.js";
 import { getStore } from "../../db/index.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError, validateBody } from "../../middleware/validate.js";
 import { enqueueSyncJob } from "../../services/syncService.js";
 
-import { isAllowedRedirectUri } from "./auth.js";
+import { completeLinkedInAuthWithSavedState, isAllowedRedirectUri } from "./auth.js";
 
 const router = Router();
 
@@ -16,14 +17,39 @@ router.get("/:provider/callback", async (req, res, next) => {
     const provider = String(req.params.provider);
     const code = String(req.query.code ?? "");
     const state = String(req.query.state ?? "");
-    if (!code || !state) {
+    const oauthError = typeof req.query.error === "string" ? req.query.error : undefined;
+    const oauthErrorDescription =
+      typeof req.query.error_description === "string" ? req.query.error_description : undefined;
+
+    if (!state || (!code && !oauthError)) {
       throw new AppError(400, "Missing OAuth authorization code or state.");
     }
 
     const store = getStore();
     const stateRec = await store.consumeOAuthState(state, provider);
+
+    // LinkedIn Sign-In shares LINKEDIN_REDIRECT_URI when LINKEDIN_AUTH_REDIRECT_URI is unset
+    if (!stateRec && provider === "linkedin") {
+      const signInState = await store.consumeOAuthState(state, "linkedin_auth");
+      if (signInState) {
+        await completeLinkedInAuthWithSavedState({
+          code,
+          oauthError,
+          oauthErrorDescription,
+          savedState: signInState,
+          redirectUri: env.linkedinAuthRedirectUri,
+          res,
+        });
+        return;
+      }
+    }
+
     if (!stateRec || !stateRec.userId) {
       throw new AppError(400, "Invalid or expired OAuth state.");
+    }
+
+    if (oauthError) {
+      throw new AppError(400, oauthErrorDescription || oauthError || "OAuth authorization failed.");
     }
 
     const connector = getConnector(provider);

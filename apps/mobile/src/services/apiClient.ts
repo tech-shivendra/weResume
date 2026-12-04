@@ -2,17 +2,32 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
 
-function resolveApiBaseUrl(): string {
+export function normalizeApiBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (trimmed.endsWith("/api/v1")) return trimmed;
+  return `${trimmed}/api/v1`;
+}
+
+function resolveDefaultApiBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_URL;
-  if (configured) return configured.replace(/\/$/, "");
-  // Android emulator maps localhost to 10.0.2.2
+  if (configured) return normalizeApiBaseUrl(configured);
+  // Android emulator maps host localhost to 10.0.2.2
   if (Platform.OS === "android" && !Constants.isDevice) {
     return "http://10.0.2.2:4000/api/v1";
   }
   return "http://localhost:4000/api/v1";
 }
 
-export const API_BASE_URL = resolveApiBaseUrl();
+export function getApiBaseUrl(): string {
+  const override = useAuthStore.getState().apiBaseUrlOverride;
+  if (override) {
+    return normalizeApiBaseUrl(override);
+  }
+  return resolveDefaultApiBaseUrl();
+}
+
+export const API_BASE_URL = resolveDefaultApiBaseUrl();
 
 export class ApiError extends Error {
   status: number;
@@ -24,10 +39,18 @@ export class ApiError extends Error {
   }
 }
 
+export function isNetworkError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.code === "NETWORK_UNREACHABLE" || err.status === 0;
+  }
+  return err instanceof TypeError;
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { skipAuth?: boolean; _retried?: boolean } = {},
+  options: RequestInit & { skipAuth?: boolean; _retried?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {
+  const baseUrl = getApiBaseUrl();
   const { accessToken, refreshToken, setSession, clearSession } = useAuthStore.getState();
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -39,15 +62,32 @@ export async function apiRequest<T>(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 12000);
+
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      ...options,
+      signal: options.signal ?? controller.signal,
+      headers,
+    });
+  } catch (err) {
+    clearTimeout(timeout);
+    const reason = err instanceof Error && err.name === "AbortError" ? "timed out" : "unreachable";
+    throw new ApiError(
+      0,
+      `Cannot reach weResume API (${baseUrl}) — request ${reason}.`,
+      "NETWORK_UNREACHABLE",
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
 
   if (res.status === 401 && !options.skipAuth) {
     if (refreshToken && !options._retried) {
       try {
-        const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        const refreshRes = await fetch(`${baseUrl}/auth/refresh`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify({ refreshToken }),
@@ -69,7 +109,12 @@ export async function apiRequest<T>(
   }
 
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    data = { error: text || "Unexpected non-JSON server response" };
+  }
 
   if (!res.ok) {
     throw new ApiError(
@@ -83,11 +128,19 @@ export async function apiRequest<T>(
 }
 
 export const novaApi = {
-  requestEmailOtp: (email: string, fullName?: string) =>
+  checkHealth: (overrideUrl?: string) => {
+    const target = overrideUrl ? normalizeApiBaseUrl(overrideUrl) : getApiBaseUrl();
+    return fetch(`${target}/health`, { headers: { Accept: "application/json" } }).then(async (r) => {
+      if (!r.ok) throw new ApiError(r.status, `Health check failed (${r.status})`);
+      return (await r.json()) as { ok: boolean; databaseMode?: string; features?: Record<string, boolean> };
+    });
+  },
+
+  requestEmailOtp: (email: string, fullName?: string, emailRedirectTo?: string) =>
     apiRequest<{ sent: boolean; mode: string; message: string; devCode?: string }>("/auth/email/request-otp", {
       method: "POST",
       skipAuth: true,
-      body: JSON.stringify({ email, fullName }),
+      body: JSON.stringify({ email, fullName, emailRedirectTo }),
     }),
 
   verifyEmailOtp: (email: string, code: string, fullName?: string) =>

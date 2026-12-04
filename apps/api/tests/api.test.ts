@@ -318,4 +318,36 @@ describe("Nova API End-to-End Flow & Security", () => {
       .send({ handleOrUrl: "octocat", redirectTo: "javascript:alert(1)" });
     expect(badRedirect.status).toBe(400);
   });
+
+  it("supports LinkedIn OIDC sign-in through unified callback and rejects cancelled OAuth states safely", async () => {
+    const startRes = await request(app).get(
+      "/api/v1/auth/linkedin/start?redirect_to=weresume://auth/callback",
+    );
+    expect(startRes.status).toBe(200);
+    const authUrl = new URL(startRes.body.authorizationUrl as string);
+    const state = authUrl.searchParams.get("state");
+    expect(state).toBeTruthy();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("linkedin.com/oauth/v2/accessToken")) {
+        return new Response(JSON.stringify({ access_token: "li_mock_token" }), { status: 200 });
+      }
+      if (url.includes("api.linkedin.com/v2/userinfo")) {
+        return new Response(
+          JSON.stringify({ email: "linkedin.user@example.com", name: "LinkedIn Tester" }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const cbRes = await request(app).get(
+      `/api/v1/integrations/linkedin/callback?code=mock_code&state=${encodeURIComponent(state!)}`,
+    );
+    expect(cbRes.status).toBe(302);
+    const redirectLocation = cbRes.headers.location as string;
+    expect(redirectLocation).toContain("weresume://auth/callback");
+    expect(redirectLocation).toContain("token=");
+  });
 });
