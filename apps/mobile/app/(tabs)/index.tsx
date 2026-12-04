@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
@@ -17,8 +18,9 @@ function formatTodayLabel(): string {
 export default function HomeDashboardScreen() {
   const router = useRouter();
   const [rubricOpen, setRubricOpen] = useState(false);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
 
-  const { data, isLoading, isError, refetch, isRefetching } = useQuery({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ["dashboard"],
     queryFn: novaApi.getDashboard,
   });
@@ -36,9 +38,17 @@ export default function HomeDashboardScreen() {
       <NovaScreen>
         <NovaCard>
           <Text style={styles.cardTitle}>Unable to load dashboard</Text>
-          <Text style={styles.mutedText}>Check your connection and try again.</Text>
+          <Text style={styles.mutedText}>
+            {error instanceof Error ? error.message : "Check your connection and try again."}
+          </Text>
           <SecondaryButton title="Retry" onPress={() => void refetch()} />
+          <SecondaryButton title="Configure API Server" onPress={() => setServerModalOpen(true)} />
         </NovaCard>
+        <ApiServerModal
+          visible={serverModalOpen}
+          onClose={() => setServerModalOpen(false)}
+          onSaved={() => void refetch()}
+        />
       </NovaScreen>
     );
   }

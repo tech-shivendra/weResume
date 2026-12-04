@@ -194,7 +194,7 @@ function createAuthedSupabaseClient(accessToken: string): SupabaseClient | null 
   });
 }
 
-async function resolveAuthedSupabaseContext(): Promise<{
+export async function resolveAuthedSupabaseContext(): Promise<{
   client: SupabaseClient;
   userId: string;
   email: string | null;
@@ -216,7 +216,7 @@ async function resolveAuthedSupabaseContext(): Promise<{
   return { client, userId, email };
 }
 
-function mapSupabaseProfileRow(row: Record<string, any>, fallbackEmail?: string | null): MobileUserProfile {
+export function mapSupabaseProfileRow(row: Record<string, any>, fallbackEmail?: string | null): MobileUserProfile {
   return {
     id: String(row.id),
     fullName: (row.full_name as string | null | undefined) ?? null,

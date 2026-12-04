@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { getApiBaseUrl, normalizeApiBaseUrl, novaApi } from "../services/apiClient";
+import { getApiBaseUrl, normalizeApiBaseUrl, novaApi, resetApiAvailabilityCache } from "../services/apiClient";
 import { useAuthStore } from "../stores/authStore";
 import { novaColors, novaFonts, novaRadii } from "../theme/tokens";
 import { PrimaryButton, SecondaryButton } from "./NovaButtons";
@@ -54,6 +54,7 @@ export function ApiServerModal({ visible, onClose, onSaved }: ApiServerModalProp
   }
 
   async function handleReset() {
+    resetApiAvailabilityCache();
     await setApiBaseUrlOverride(null);
     setServerUrlDraft(getApiBaseUrl());
     setStatusMsg("Reset to default server URL.");

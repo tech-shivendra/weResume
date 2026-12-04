@@ -1,5 +1,6 @@
 import { Tabs } from "expo-router";
 import React from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 import { novaColors, novaFonts } from "../../src/theme/tokens";
 
@@ -54,6 +55,9 @@ function TabIcon({ name, focused }: { name: "home" | "resume" | "jobs" | "agent"
 }
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(10, insets.bottom);
+
   return (
     <Tabs
       screenOptions={{
@@ -64,9 +68,9 @@ export default function TabsLayout() {
           backgroundColor: novaColors.surface,
           borderTopColor: novaColors.border,
           borderTopWidth: 1,
-          height: 68,
+          height: 58 + bottomInset,
           paddingTop: 8,
-          paddingBottom: 10,
+          paddingBottom: bottomInset,
         },
         tabBarLabelStyle: {
           fontFamily: novaFonts.medium,

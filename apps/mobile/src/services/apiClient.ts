@@ -1,6 +1,14 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
+import { isSupabaseConfigured } from "../lib/supabase";
+import { handleSupabaseCloudFallback } from "../lib/supabaseCloudBackend";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
+
+let localApiSkipUntil = 0;
+
+export function resetApiAvailabilityCache(): void {
+  localApiSkipUntil = 0;
+}
 
 export function normalizeApiBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().replace(/\/+$/, "");
@@ -52,6 +60,19 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const baseUrl = getApiBaseUrl();
   const { accessToken, refreshToken, setSession, clearSession } = useAuthStore.getState();
+  const canUseSupabaseFallback = !options.skipAuth && Boolean(accessToken) && isSupabaseConfigured();
+  const isHttpLocal = baseUrl.startsWith("http://");
+
+  if (canUseSupabaseFallback && isHttpLocal && Date.now() < localApiSkipUntil) {
+    try {
+      return await handleSupabaseCloudFallback<T>(path, options);
+    } catch (fbErr) {
+      throw fbErr instanceof ApiError
+        ? fbErr
+        : new ApiError(400, fbErr instanceof Error ? fbErr.message : "Cloud sync error.");
+    }
+  }
+
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
@@ -63,7 +84,8 @@ export async function apiRequest<T>(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 12000);
+  const effectiveTimeout = options.timeoutMs ?? (isHttpLocal ? 2500 : 12000);
+  const timeout = setTimeout(() => controller.abort(), effectiveTimeout);
 
   let res: Response;
   try {
@@ -74,6 +96,18 @@ export async function apiRequest<T>(
     });
   } catch (err) {
     clearTimeout(timeout);
+    if (isHttpLocal) {
+      localApiSkipUntil = Date.now() + 30_000;
+    }
+    if (canUseSupabaseFallback) {
+      try {
+        return await handleSupabaseCloudFallback<T>(path, options);
+      } catch (fbErr) {
+        throw fbErr instanceof ApiError
+          ? fbErr
+          : new ApiError(400, fbErr instanceof Error ? fbErr.message : "Cloud sync error.");
+      }
+    }
     const reason = err instanceof Error && err.name === "AbortError" ? "timed out" : "unreachable";
     throw new ApiError(
       0,
@@ -129,6 +163,7 @@ export async function apiRequest<T>(
 
 export const novaApi = {
   checkHealth: (overrideUrl?: string) => {
+    resetApiAvailabilityCache();
     const target = overrideUrl ? normalizeApiBaseUrl(overrideUrl) : getApiBaseUrl();
     return fetch(`${target}/health`, { headers: { Accept: "application/json" } }).then(async (r) => {
       if (!r.ok) throw new ApiError(r.status, `Health check failed (${r.status})`);

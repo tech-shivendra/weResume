@@ -1,0 +1,1427 @@
+import {
+  classifySkillGaps,
+  computeCareerReadiness,
+  computeJobMatchScore,
+  evaluateAtsHeuristic,
+  resumeContentToPlainText,
+  type ResumeContent,
+  type ScoringProfileInput,
+} from "@nova/shared";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { mapSupabaseProfileRow, resolveAuthedSupabaseContext } from "./supabase";
+
+const DEFAULT_SECTION_ORDER = ["summary", "experience", "projects", "skills", "education", "achievements"];
+
+const PLATFORM_DESCRIPTORS: Record<string, Record<string, unknown>> = {
+  github: {
+    provider: "github",
+    displayName: "GitHub",
+    shortCode: "GH",
+    badgeColor: "#24292f",
+    badgeTextColor: "#ffffff",
+    authMode: "oauth",
+    supportsLiveSync: true,
+    dataRequestedSummary: "Public profile, repositories, primary languages, stars, and project links.",
+    permissionNotice: "Uses official GitHub OAuth or public username API. weResume never writes to your repositories.",
+    inputPlaceholder: "GitHub username (e.g. octocat)",
+  },
+  linkedin: {
+    provider: "linkedin",
+    displayName: "LinkedIn",
+    shortCode: "in",
+    badgeColor: "#0a66c2",
+    badgeTextColor: "#ffffff",
+    authMode: "oauth",
+    supportsLiveSync: true,
+    dataRequestedSummary: "Authorized OpenID identity (name, email, avatar) plus optional profile URL.",
+    permissionNotice: "LinkedIn sign-in and full profile data are separate. Additional experience requires manual confirmation.",
+    inputPlaceholder: "https://linkedin.com/in/your-handle",
+  },
+  leetcode: {
+    provider: "leetcode",
+    displayName: "LeetCode",
+    shortCode: "LC",
+    badgeColor: "#f5a623",
+    badgeTextColor: "#2a2630",
+    authMode: "profile_url",
+    supportsLiveSync: false,
+    dataRequestedSummary: "Profile URL and user-confirmed solved counts / contest rating (no scraping).",
+    permissionNotice: "LeetCode has no public third-party OAuth API. Enter your profile URL and confirmed stats.",
+    inputPlaceholder: "https://leetcode.com/u/your-username",
+  },
+  codeforces: {
+    provider: "codeforces",
+    displayName: "Codeforces",
+    shortCode: "CF",
+    badgeColor: "#1f3b73",
+    badgeTextColor: "#ffffff",
+    authMode: "public_handle",
+    supportsLiveSync: true,
+    dataRequestedSummary: "Handle, rating, max rank, contest participation, and accepted problem statistics.",
+    permissionNotice: "Uses the official public Codeforces REST API. Only public handle metrics are imported.",
+    inputPlaceholder: "Your Codeforces handle (e.g. tourist)",
+  },
+  codechef: {
+    provider: "codechef",
+    displayName: "CodeChef",
+    shortCode: "CC",
+    badgeColor: "#6b4636",
+    badgeTextColor: "#ffffff",
+    authMode: "profile_url",
+    supportsLiveSync: false,
+    dataRequestedSummary: "Profile URL and user-confirmed rating, stars, and contest participation.",
+    permissionNotice: "No unrestricted public OAuth API exists. weResume stores your verified link and user-entered stats.",
+    inputPlaceholder: "https://www.codechef.com/users/your-handle",
+  },
+  geeksforgeeks: {
+    provider: "geeksforgeeks",
+    displayName: "GeeksforGeeks",
+    shortCode: "GFG",
+    badgeColor: "#2f8d46",
+    badgeTextColor: "#ffffff",
+    authMode: "profile_url",
+    supportsLiveSync: false,
+    dataRequestedSummary: "Profile URL and user-confirmed coding score / solved problem counts.",
+    permissionNotice: "No official third-party OAuth API is available. weResume never scrapes GFG profiles.",
+    inputPlaceholder: "https://www.geeksforgeeks.org/user/your-handle",
+  },
+  hackerrank: {
+    provider: "hackerrank",
+    displayName: "HackerRank",
+    shortCode: "HR",
+    badgeColor: "#1ba94c",
+    badgeTextColor: "#ffffff",
+    authMode: "profile_url",
+    supportsLiveSync: false,
+    dataRequestedSummary: "Profile URL, earned badges, skills, and certificate verification links.",
+    permissionNotice: "No unrestricted public OAuth API is available. Add your profile URL and certificate links.",
+    inputPlaceholder: "https://www.hackerrank.com/profile/your-handle",
+  },
+  unstop: {
+    provider: "unstop",
+    displayName: "Unstop",
+    shortCode: "U",
+    badgeColor: "#5b55d6",
+    badgeTextColor: "#ffffff",
+    authMode: "profile_url",
+    supportsLiveSync: false,
+    dataRequestedSummary: "Profile URL, competition participation, and verified achievement entries.",
+    permissionNotice: "No official third-party OAuth API is available. Add your Unstop profile URL and achievements.",
+    inputPlaceholder: "https://unstop.com/u/your-handle",
+  },
+};
+
+const DEV_SAMPLE_JOBS = [
+  {
+    id: "dev-sample-1",
+    sourceType: "dev_sample",
+    title: "Frontend Developer Intern",
+    company: "Sample Tech Studio (Dev Preview)",
+    location: "Bengaluru / Remote",
+    workMode: "remote",
+    employmentType: "internship",
+    requiredSkills: ["React", "TypeScript", "REST APIs", "Testing"],
+    description:
+      "Sample development listing for testing Job Discovery & ATS matching. Build accessible React & TypeScript views and write unit tests.",
+    applyUrl: null,
+  },
+  {
+    id: "dev-sample-2",
+    sourceType: "dev_sample",
+    title: "Junior Software Engineer",
+    company: "Sample Labs (Dev Preview)",
+    location: "Hyderabad",
+    workMode: "hybrid",
+    employmentType: "full_time",
+    requiredSkills: ["TypeScript", "Node.js", "SQL", "Git"],
+    description:
+      "Sample development listing. Work across APIs and PostgreSQL schemas with automated testing.",
+    applyUrl: null,
+  },
+];
+
+function mapPrefs(row: Record<string, any> | null) {
+  return {
+    targetRole: row?.target_role ?? "Frontend Developer",
+    customRole: row?.custom_role ?? null,
+    experienceLevel: row?.experience_level ?? "Student / Fresher",
+    customExperience: row?.custom_experience ?? null,
+    country: row?.country ?? "India",
+    preferredCity: row?.preferred_city ?? null,
+    workMode: row?.work_mode ?? "remote",
+    employmentType: row?.employment_type ?? null,
+  };
+}
+
+function mapAccount(row: Record<string, any>) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    provider: row.provider,
+    externalUserId: row.external_user_id,
+    usernameOrUrl: row.username_or_url,
+    authMode: row.auth_mode,
+    status: row.status,
+    scopes: row.scopes ?? [],
+    metadata: row.metadata ?? {},
+    lastSyncedAt: row.last_synced_at,
+    lastError: row.last_error,
+  };
+}
+
+function mapProject(row: Record<string, any>) {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    techStack: row.tech_stack ?? [],
+    repoUrl: row.repo_url,
+    liveUrl: row.live_url,
+    stars: row.stars ?? 0,
+    provenance: row.provenance ?? "user",
+  };
+}
+
+function mapExperience(row: Record<string, any>) {
+  return {
+    id: row.id,
+    title: row.title,
+    company: row.company,
+    location: row.location,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    isCurrent: row.is_current,
+    description: row.description,
+    provenance: row.provenance ?? "user",
+  };
+}
+
+function mapEducation(row: Record<string, any>) {
+  return {
+    id: row.id,
+    institution: row.institution,
+    degree: row.degree,
+    fieldOfStudy: row.field_of_study,
+    startYear: row.start_year,
+    endYear: row.end_year,
+    grade: row.grade,
+  };
+}
+
+async function fetchUnifiedBundle(client: SupabaseClient, userId: string, email: string | null) {
+  const [
+    profileRes,
+    prefsRes,
+    careerRes,
+    expRes,
+    eduRes,
+    skillsRes,
+    projRes,
+    statsRes,
+    achRes,
+    evRes,
+    accRes,
+    resumesRes,
+    versionsRes,
+  ] = await Promise.all([
+    client.from("profiles").select("*").eq("id", userId).maybeSingle(),
+    client.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
+    client.from("career_profiles").select("*").eq("user_id", userId).maybeSingle(),
+    client.from("experiences").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
+    client.from("education").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
+    client.from("user_skills").select("*, skills(name, category)").eq("user_id", userId),
+    client.from("projects").select("*").eq("user_id", userId).order("stars", { ascending: false }),
+    client.from("coding_stats").select("*").eq("user_id", userId),
+    client.from("achievements").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
+    client.from("evidence_sources").select("*").eq("user_id", userId).order("collected_at", { ascending: false }),
+    client.from("connected_accounts").select("*").eq("user_id", userId),
+    client.from("resumes").select("*").eq("user_id", userId).order("updated_at", { ascending: false }),
+    client.from("resume_versions").select("*").eq("user_id", userId).order("version_number", { ascending: false }),
+  ]);
+
+  const profile = profileRes.data
+    ? mapSupabaseProfileRow(profileRes.data, email)
+    : {
+        id: userId,
+        fullName: null,
+        email,
+        avatarUrl: null,
+        headline: null,
+        onboardingStep: 1,
+        onboardingCompletedAt: null,
+      };
+  const preferences = mapPrefs(prefsRes.data);
+  const experiences = (expRes.data ?? []).map(mapExperience);
+  const education = (eduRes.data ?? []).map(mapEducation);
+  const projects = (projRes.data ?? []).map(mapProject);
+  const skills = (skillsRes.data ?? []).map((row: Record<string, any>) => ({
+    id: row.id,
+    skillId: row.skill_id,
+    name: row.skills?.name ?? "Skill",
+    level: row.level,
+    evidenceCount: row.evidence_count ?? 0,
+    provenance: row.provenance ?? "user",
+  }));
+  const codingStats = (statsRes.data ?? []).map((row: Record<string, any>) => ({
+    id: row.id,
+    provider: row.provider,
+    handle: row.handle,
+    metrics: row.metrics ?? {},
+    fetchedAt: row.fetched_at,
+  }));
+  const accounts = (accRes.data ?? []).map(mapAccount);
+  const resumes = resumesRes.data ?? [];
+  const versions = versionsRes.data ?? [];
+  const hasApprovedResume = versions.some((v: Record<string, any>) => v.approval_state === "approved");
+
+  const effectiveRole =
+    preferences.targetRole === "Custom role" && preferences.customRole
+      ? String(preferences.customRole)
+      : String(preferences.targetRole);
+
+  const codingSolvedCount = codingStats.reduce((sum, stat) => {
+    const m = stat.metrics as Record<string, unknown>;
+    const solved = Number(m.solvedProblems ?? m.solvedCount ?? 0);
+    return sum + (Number.isFinite(solved) ? solved : 0);
+  }, 0);
+
+  const scoringInput: ScoringProfileInput = {
+    targetRole: effectiveRole,
+    headline: profile.headline ?? null,
+    summary: careerRes.data?.summary ?? null,
+    fullName: profile.fullName ?? null,
+    country: String(preferences.country || "India"),
+    skills: skills.map((s) => ({ name: s.name, level: s.level, evidenceCount: s.evidenceCount })),
+    projects: projects.map((p) => ({
+      title: p.title,
+      description: p.description,
+      techStack: p.techStack,
+      repoUrl: p.repoUrl,
+      liveUrl: p.liveUrl,
+    })),
+    experiences: experiences.map((e) => ({ title: e.title, company: e.company, description: e.description })),
+    educationCount: education.length,
+    connectedProvidersCount: accounts.filter((a) => a.status === "connected").length,
+    codingSolvedCount,
+    hasApprovedResume,
+  };
+
+  const readiness = computeCareerReadiness(scoringInput);
+
+  await client
+    .from("career_profiles")
+    .upsert(
+      {
+        user_id: userId,
+        summary: careerRes.data?.summary ?? null,
+        readiness_score: readiness.totalScore,
+        readiness_breakdown: readiness,
+        last_computed_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" },
+    );
+
+  return {
+    profile,
+    preferences,
+    careerProfile: {
+      id: careerRes.data?.id ?? userId,
+      summary: careerRes.data?.summary ?? null,
+      readinessScore: readiness.totalScore,
+      readinessBreakdown: readiness,
+      lastComputedAt: new Date().toISOString(),
+    },
+    experiences,
+    education,
+    skills,
+    projects,
+    codingStats,
+    achievements: (achRes.data ?? []).map((a: Record<string, any>) => ({
+      id: a.id,
+      title: a.title,
+      issuerOrEvent: a.issuer_or_event,
+      type: a.type,
+      awardedAt: a.awarded_at,
+      credentialUrl: a.credential_url,
+      provenance: a.provenance,
+    })),
+    evidenceSources: (evRes.data ?? []).map((ev: Record<string, any>) => ({
+      id: ev.id,
+      entityType: ev.entity_type,
+      entityId: ev.entity_id,
+      provider: ev.provider,
+      sourceUrl: ev.source_url,
+      confidenceStatus: ev.confidence_status,
+      collectedAt: ev.collected_at,
+    })),
+    connectedAccounts: accounts,
+    resumes,
+    versions,
+    scoringInput,
+    readiness,
+  };
+}
+
+async function upsertCanonicalSkill(
+  client: SupabaseClient,
+  userId: string,
+  skillName: string,
+  level: string,
+  provenance: string,
+  evidenceCount: number,
+) {
+  const clean = skillName.trim();
+  const { data: allSkills } = await client.from("skills").select("id, name, aliases");
+  const lower = clean.toLowerCase();
+  const matched = (allSkills ?? []).find(
+    (s: Record<string, any>) =>
+      String(s.name).toLowerCase() === lower ||
+      (Array.isArray(s.aliases) && s.aliases.some((a: string) => a.toLowerCase() === lower)),
+  );
+
+  if (!matched) {
+    throw new Error(`Unsupported skill "${clean}" while offline from API server. Try a standard skill like TypeScript, React, Python, SQL, or Docker.`);
+  }
+
+  const { data, error } = await client
+    .from("user_skills")
+    .upsert(
+      {
+        user_id: userId,
+        skill_id: matched.id,
+        level,
+        evidence_count: evidenceCount,
+        provenance,
+        user_approved: true,
+      },
+      { onConflict: "user_id,skill_id" },
+    )
+    .select("*, skills(name)")
+    .single();
+  if (error || !data) throw new Error(error?.message || "Could not save skill.");
+  return {
+    id: data.id,
+    name: data.skills?.name ?? matched.name,
+    level: data.level,
+    evidenceCount: data.evidence_count,
+    provenance: data.provenance,
+  };
+}
+
+async function syncPublicGitHub(client: SupabaseClient, userId: string, username: string) {
+  const handle = username.replace(/^https?:\/\/(www\.)?github\.com\//i, "").replace(/\/.*$/, "").trim();
+  if (!handle) throw new Error("Enter your GitHub username (e.g. octocat).");
+
+  const [userRes, reposRes] = await Promise.all([
+    fetch(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
+      headers: { Accept: "application/vnd.github+json" },
+    }),
+    fetch(`https://api.github.com/users/${encodeURIComponent(handle)}/repos?sort=updated&per_page=8`, {
+      headers: { Accept: "application/vnd.github+json" },
+    }),
+  ]);
+  if (!userRes.ok) throw new Error(`GitHub user "${handle}" not found (${userRes.status}).`);
+  const ghUser = (await userRes.json()) as Record<string, any>;
+  const repos = reposRes.ok ? ((await reposRes.json()) as Array<Record<string, any>>) : [];
+
+  const { data: acc, error: accErr } = await client
+    .from("connected_accounts")
+    .upsert(
+      {
+        user_id: userId,
+        provider: "github",
+        external_user_id: String(ghUser.id ?? handle),
+        username_or_url: ghUser.login ?? handle,
+        auth_mode: "public_handle",
+        status: "connected",
+        scopes: ["public_profile"],
+        metadata: { profileUrl: ghUser.html_url ?? `https://github.com/${handle}`, publicRepos: ghUser.public_repos ?? repos.length },
+        last_synced_at: new Date().toISOString(),
+        last_error: null,
+      },
+      { onConflict: "user_id,provider" },
+    )
+    .select("*")
+    .single();
+  if (accErr || !acc) throw new Error(accErr?.message || "Could not store GitHub connection.");
+
+  await client.from("coding_stats").upsert(
+    {
+      user_id: userId,
+      provider: "github",
+      handle: ghUser.login ?? handle,
+      metrics: { publicRepos: ghUser.public_repos ?? repos.length, followers: ghUser.followers ?? 0 },
+      fetched_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,provider" },
+  );
+
+  for (const r of repos.filter((repo) => !repo.fork).slice(0, 5)) {
+    const langs = r.language ? [String(r.language)] : [];
+    await client.from("projects").upsert(
+      {
+        user_id: userId,
+        title: String(r.name),
+        description: String(r.description || `Public GitHub repository (${r.language || "code"}).`),
+        tech_stack: langs,
+        repo_url: String(r.html_url),
+        live_url: r.homepage ? String(r.homepage) : null,
+        stars: Number(r.stargazers_count ?? 0),
+        external_id: `github:${r.id}`,
+        provenance: "provider",
+        user_approved: true,
+      },
+      { onConflict: "user_id,external_id" },
+    );
+    if (r.language) {
+      await upsertCanonicalSkill(client, userId, String(r.language), "developing", "provider", 1).catch(() => {});
+    }
+  }
+
+  return mapAccount(acc);
+}
+
+async function syncPublicCodeforces(client: SupabaseClient, userId: string, handleInput: string) {
+  const handle = handleInput.replace(/^https?:\/\/codeforces\.com\/profile\//i, "").replace(/\/.*$/, "").trim();
+  if (!handle) throw new Error("Enter your Codeforces handle.");
+
+  const [infoRes, statusRes] = await Promise.all([
+    fetch(`https://codeforces.com/api/user.info?handles=${encodeURIComponent(handle)}`),
+    fetch(`https://codeforces.com/api/user.status?handle=${encodeURIComponent(handle)}&from=1&count=200`),
+  ]);
+  const infoJson = (await infoRes.json()) as { status: string; comment?: string; result?: Array<Record<string, any>> };
+  if (infoJson.status !== "OK" || !infoJson.result?.[0]) {
+    throw new Error(infoJson.comment || `Codeforces handle "${handle}" not found.`);
+  }
+  const cfUser = infoJson.result[0];
+  const statusJson = statusRes.ok
+    ? ((await statusRes.json()) as { status: string; result?: Array<Record<string, any>> })
+    : { status: "FAILED", result: [] };
+
+  const solvedSet = new Set<string>();
+  for (const sub of statusJson.result ?? []) {
+    if (sub.verdict === "OK" && sub.problem) {
+      solvedSet.add(`${sub.problem.contestId ?? ""}-${sub.problem.index ?? ""}`);
+    }
+  }
+
+  const { data: acc, error } = await client
+    .from("connected_accounts")
+    .upsert(
+      {
+        user_id: userId,
+        provider: "codeforces",
+        username_or_url: handle,
+        auth_mode: "public_handle",
+        status: "connected",
+        scopes: ["public_api"],
+        metadata: { profileUrl: `https://codeforces.com/profile/${handle}`, rating: cfUser.rating ?? 0 },
+        last_synced_at: new Date().toISOString(),
+        last_error: null,
+      },
+      { onConflict: "user_id,provider" },
+    )
+    .select("*")
+    .single();
+  if (error || !acc) throw new Error(error?.message || "Could not store Codeforces account.");
+
+  await client.from("coding_stats").upsert(
+    {
+      user_id: userId,
+      provider: "codeforces",
+      handle,
+      metrics: {
+        rating: cfUser.rating ?? null,
+        maxRating: cfUser.maxRating ?? null,
+        rank: cfUser.rank ?? null,
+        solvedProblems: solvedSet.size,
+      },
+      fetched_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,provider" },
+  );
+
+  return mapAccount(acc);
+}
+
+export async function handleSupabaseCloudFallback<T>(
+  rawPath: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const ctx = await resolveAuthedSupabaseContext();
+  if (!ctx) {
+    throw new Error("Sign in required to load data.");
+  }
+
+  const { client, userId, email } = ctx;
+  const method = (options.method ?? "GET").toUpperCase();
+  const [pathname = "", queryStr = ""] = rawPath.split("?");
+  const query = new URLSearchParams(queryStr);
+  const body =
+    typeof options.body === "string" && options.body
+      ? (JSON.parse(options.body) as Record<string, any>)
+      : {};
+
+  // /me
+  if (pathname === "/me" && method === "GET") {
+    const bundle = await fetchUnifiedBundle(client, userId, email);
+    return { profile: bundle.profile, preferences: bundle.preferences } as T;
+  }
+
+  if (pathname === "/me" && method === "PATCH") {
+    const { data, error } = await client
+      .from("profiles")
+      .upsert(
+        {
+          id: userId,
+          email,
+          ...(body.fullName !== undefined ? { full_name: body.fullName } : {}),
+          ...(body.headline !== undefined ? { headline: body.headline } : {}),
+          ...(body.onboardingStep !== undefined ? { onboarding_step: body.onboardingStep } : {}),
+          ...(body.onboardingCompleted ? { onboarding_completed_at: new Date().toISOString() } : {}),
+        },
+        { onConflict: "id" },
+      )
+      .select("*")
+      .single();
+    if (error || !data) throw new Error(error?.message || "Could not update profile.");
+    return { profile: mapSupabaseProfileRow(data, email) } as T;
+  }
+
+  if (pathname === "/me/preferences" && method === "PATCH") {
+    const { data, error } = await client
+      .from("user_preferences")
+      .upsert(
+        {
+          user_id: userId,
+          target_role: body.targetRole,
+          custom_role: body.customRole ?? null,
+          experience_level: body.experienceLevel,
+          custom_experience: body.customExperience ?? null,
+          country: body.country ?? "India",
+          preferred_city: body.preferredCity ?? null,
+          work_mode: body.workMode ?? "remote",
+          employment_type: body.employmentType ?? null,
+        },
+        { onConflict: "user_id" },
+      )
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return { preferences: mapPrefs(data) } as T;
+  }
+
+  // /dashboard
+  if (pathname === "/dashboard" && method === "GET") {
+    const bundle = await fetchUnifiedBundle(client, userId, email);
+    const githubStat = bundle.codingStats.find((s) => s.provider === "github");
+    const githubRepos = githubStat
+      ? Number((githubStat.metrics as Record<string, unknown>).publicRepos ?? bundle.projects.length)
+      : bundle.projects.filter((p) => p.provenance === "provider").length;
+    const codingSolved = bundle.codingStats
+      .filter((s) => s.provider !== "github")
+      .reduce((sum, stat) => sum + Number((stat.metrics as Record<string, unknown>).solvedProblems ?? 0), 0);
+    const primaryCodingStat = bundle.codingStats.find((s) => s.provider !== "github");
+
+    const nextBestAction =
+      bundle.connectedAccounts.filter((a) => a.status === "connected").length === 0
+        ? {
+            title: "Connect your GitHub or coding account",
+            description: "Import verified repositories and coding evidence to build your readiness score.",
+            route: "/integrations",
+            ctaLabel: "Connect apps",
+          }
+        : bundle.resumes.length === 0
+          ? {
+              title: "Generate your first living resume",
+              description: "Turn your verified projects and skills into an ATS-ready resume.",
+              route: "/(tabs)/resume",
+              ctaLabel: "Build resume",
+            }
+          : bundle.readiness.missingEvidence.length > 0
+            ? {
+                title: `Strengthen your ${bundle.scoringInput.targetRole} profile`,
+                description: bundle.readiness.missingEvidence[0]!,
+                route: "/insights",
+                ctaLabel: "View details",
+              }
+            : {
+                title: "Check alignment with a target job",
+                description: "Run an ATS resume check against a real job description.",
+                route: "/ats",
+                ctaLabel: "Run ATS check",
+              };
+
+    return {
+      greeting: {
+        firstName: bundle.profile.fullName?.split(" ")[0] || "there",
+        fullName: bundle.profile.fullName ?? null,
+        avatarUrl: bundle.profile.avatarUrl ?? null,
+      },
+      targetRole: bundle.scoringInput.targetRole,
+      readiness: bundle.readiness,
+      snapshot: {
+        githubRepositories: githubRepos,
+        codingProblemsLabel: primaryCodingStat ? primaryCodingStat.provider.toUpperCase() : "CODING",
+        codingProblemsSolved: codingSolved,
+        projectsCount: bundle.projects.length,
+      },
+      connectedAccounts: bundle.connectedAccounts,
+      nextBestAction,
+    } as T;
+  }
+
+  // /career-profile
+  if (pathname === "/career-profile" && method === "GET") {
+    const bundle = await fetchUnifiedBundle(client, userId, email);
+    return bundle as T;
+  }
+
+  if (pathname === "/career-profile/projects" && method === "POST") {
+    const { data, error } = await client
+      .from("projects")
+      .insert({
+        user_id: userId,
+        title: body.title,
+        description: body.description ?? "",
+        tech_stack: body.techStack ?? [],
+        repo_url: body.repoUrl ?? null,
+        live_url: body.liveUrl ?? null,
+        stars: body.stars ?? 0,
+        provenance: "user",
+        user_approved: true,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return { project: mapProject(data) } as T;
+  }
+
+  if (pathname === "/career-profile/experiences" && method === "POST") {
+    const { data, error } = await client
+      .from("experiences")
+      .insert({
+        user_id: userId,
+        title: body.title,
+        company: body.company,
+        location: body.location ?? null,
+        start_date: body.startDate ?? "2024",
+        end_date: body.endDate ?? null,
+        is_current: Boolean(body.isCurrent),
+        description: body.description ?? "",
+        provenance: "user",
+        user_approved: true,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return { experience: mapExperience(data) } as T;
+  }
+
+  if (pathname === "/career-profile/education" && method === "POST") {
+    const { data, error } = await client
+      .from("education")
+      .insert({
+        user_id: userId,
+        institution: body.institution,
+        degree: body.degree,
+        field_of_study: body.fieldOfStudy ?? null,
+        start_year: body.startYear ?? null,
+        end_year: body.endYear ?? null,
+        grade: body.grade ?? null,
+        provenance: "user",
+        user_approved: true,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return { education: mapEducation(data) } as T;
+  }
+
+  if (pathname === "/career-profile/skills" && method === "POST") {
+    const skill = await upsertCanonicalSkill(client, userId, String(body.name), String(body.level || "developing"), "user", 1);
+    return { skill } as T;
+  }
+
+  // /integrations
+  if (pathname === "/integrations" && method === "GET") {
+    const { data } = await client.from("connected_accounts").select("*").eq("user_id", userId);
+    const accounts = (data ?? []).map(mapAccount);
+    const byProvider = new Map(accounts.map((a) => [a.provider, a]));
+    const integrations = Object.values(PLATFORM_DESCRIPTORS).map((desc) => ({
+      ...desc,
+      account: byProvider.get(desc.provider) ?? null,
+    }));
+    return { integrations } as T;
+  }
+
+  const connectMatch = pathname.match(/^\/integrations\/([^/]+)\/connect$/);
+  if (connectMatch && method === "POST") {
+    const provider = connectMatch[1]!;
+    if (provider === "github") {
+      if (!body.handleOrUrl) {
+        throw new Error("Enter your public GitHub username above to sync directly, or connect your API server for GitHub OAuth.");
+      }
+      const account = await syncPublicGitHub(client, userId, String(body.handleOrUrl));
+      return { requiresRedirect: false, authorizationUrl: null, account, syncJob: null } as T;
+    }
+    if (provider === "codeforces") {
+      const account = await syncPublicCodeforces(client, userId, String(body.handleOrUrl || ""));
+      return { requiresRedirect: false, authorizationUrl: null, account, syncJob: null } as T;
+    }
+
+    const urlStr = String(body.handleOrUrl || "").trim();
+    if (!urlStr || !/^https?:\/\/.+/i.test(urlStr)) {
+      throw new Error(`Enter a valid ${provider} profile URL (https://...).`);
+    }
+    const manualStats = (body.manualStats as Record<string, unknown> | undefined) ?? {};
+    const hasStats = Object.keys(manualStats).length > 0;
+    const status = provider === "linkedin" || hasStats ? "connected" : "pending";
+
+    const { data: acc, error } = await client
+      .from("connected_accounts")
+      .upsert(
+        {
+          user_id: userId,
+          provider,
+          username_or_url: urlStr,
+          auth_mode: hasStats ? "manual_verified" : "profile_url",
+          status,
+          scopes: ["profile_url"],
+          metadata: { profileUrl: urlStr, ...manualStats },
+          last_synced_at: new Date().toISOString(),
+          last_error: null,
+        },
+        { onConflict: "user_id,provider" },
+      )
+      .select("*")
+      .single();
+    if (error || !acc) throw new Error(error?.message || "Could not save integration.");
+
+    if (hasStats) {
+      await client.from("coding_stats").upsert(
+        {
+          user_id: userId,
+          provider,
+          handle: urlStr,
+          metrics: manualStats,
+          fetched_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,provider" },
+      );
+    }
+
+    return { requiresRedirect: false, authorizationUrl: null, account: mapAccount(acc), syncJob: null } as T;
+  }
+
+  const syncMatch = pathname.match(/^\/integrations\/([^/]+)\/sync$/);
+  if (syncMatch && method === "POST") {
+    const accountId = syncMatch[1]!;
+    const { data: existing } = await client
+      .from("connected_accounts")
+      .select("*")
+      .eq("id", accountId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!existing) throw new Error("Connected account not found.");
+    if (existing.provider === "github" && existing.username_or_url) {
+      const account = await syncPublicGitHub(client, userId, String(existing.username_or_url));
+      return { account, syncJob: { status: "succeeded" } } as T;
+    }
+    if (existing.provider === "codeforces" && existing.username_or_url) {
+      const account = await syncPublicCodeforces(client, userId, String(existing.username_or_url));
+      return { account, syncJob: { status: "succeeded" } } as T;
+    }
+    return { account: mapAccount(existing), syncJob: { status: "succeeded" } } as T;
+  }
+
+  const delAccMatch = pathname.match(/^\/integrations\/([^/]+)$/);
+  if (delAccMatch && method === "DELETE") {
+    const accountId = delAccMatch[1]!;
+    const { data: existing } = await client
+      .from("connected_accounts")
+      .select("*")
+      .eq("id", accountId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    await client.from("connected_accounts").delete().eq("id", accountId).eq("user_id", userId);
+    if (existing?.provider) {
+      await client.from("coding_stats").delete().eq("user_id", userId).eq("provider", existing.provider);
+    }
+    return { disconnected: true, provider: existing?.provider ?? "" } as T;
+  }
+
+  // /resumes
+  if (pathname === "/resumes" && method === "GET") {
+    const [{ data: resumes }, { data: versions }, { data: suggestions }] = await Promise.all([
+      client.from("resumes").select("*").eq("user_id", userId).order("updated_at", { ascending: false }),
+      client.from("resume_versions").select("*").eq("user_id", userId).order("version_number", { ascending: false }),
+      client.from("resume_suggestions").select("*").eq("user_id", userId).eq("status", "pending"),
+    ]);
+    const mapped = (resumes ?? []).map((r: Record<string, any>) => {
+      const rv = (versions ?? []).filter((v: Record<string, any>) => v.resume_id === r.id);
+      const active = rv.find((v: Record<string, any>) => v.id === r.active_version_id) ?? rv[0] ?? null;
+      return {
+        id: r.id,
+        title: r.title,
+        targetRole: r.target_role,
+        activeVersionId: r.active_version_id,
+        sectionOrder: r.section_order ?? DEFAULT_SECTION_ORDER,
+        activeVersion: active
+          ? {
+              id: active.id,
+              versionNumber: active.version_number,
+              targetRole: active.target_role,
+              changeSummary: active.change_summary,
+              approvalState: active.approval_state,
+              content: active.content,
+              createdAt: active.created_at,
+            }
+          : null,
+        versionsCount: rv.length,
+        pendingSuggestions: (suggestions ?? [])
+          .filter((s: Record<string, any>) => s.resume_id === r.id)
+          .map((s: Record<string, any>) => ({
+            id: s.id,
+            section: s.section,
+            title: s.title,
+            sourceLabel: s.source_label,
+            proposedContent: s.proposed_content,
+            status: s.status,
+          })),
+      };
+    });
+    return { resumes: mapped } as T;
+  }
+
+  if (pathname === "/resumes/generate" && method === "POST") {
+    const bundle = await fetchUnifiedBundle(client, userId, email);
+    const targetRole = String(body.targetRole || bundle.scoringInput.targetRole);
+    const links: Array<{ label: string; url: string }> = [];
+    for (const acc of bundle.connectedAccounts) {
+      if (acc.status !== "connected") continue;
+      const u = (acc.metadata?.profileUrl as string | undefined) ?? acc.usernameOrUrl;
+      if (u && u.startsWith("http")) links.push({ label: acc.provider, url: u });
+      else if (acc.provider === "github" && acc.usernameOrUrl) {
+        links.push({ label: "GitHub", url: `https://github.com/${acc.usernameOrUrl}` });
+      }
+    }
+    const topSkills = bundle.skills.slice(0, 6).map((s) => s.name);
+    const generatedSummary =
+      bundle.careerProfile.summary?.trim() ||
+      `${targetRole} focused on building reliable software${
+        topSkills.length > 0 ? ` with ${topSkills.slice(0, 4).join(", ")}` : ""
+      }${bundle.projects.length > 0 ? `, backed by ${bundle.projects.length} documented project(s)` : ""}.`;
+
+    const content: ResumeContent = {
+      header: {
+        fullName: bundle.profile.fullName || "weResume Candidate",
+        headline: bundle.profile.headline || targetRole,
+        email: bundle.profile.email ?? undefined,
+        location: [bundle.preferences.preferredCity, bundle.preferences.country].filter(Boolean).join(", "),
+        links,
+      },
+      summary: generatedSummary,
+      experiences: bundle.experiences.map((e) => ({
+        id: e.id,
+        title: e.title,
+        company: e.company,
+        location: e.location,
+        startDate: e.startDate,
+        endDate: e.endDate,
+        isCurrent: e.isCurrent,
+        bullets: String(e.description || "").split("\n").map((b) => b.trim()).filter(Boolean),
+        provenance: e.provenance,
+      })),
+      projects: bundle.projects.slice(0, 6).map((p) => ({
+        id: p.id,
+        title: p.title,
+        techStack: p.techStack,
+        bullets: [p.description],
+        repoUrl: p.repoUrl,
+        liveUrl: p.liveUrl,
+        provenance: p.provenance,
+      })),
+      skills: bundle.skills.map((s) => ({ name: s.name, level: s.level, provenance: s.provenance })),
+      education: bundle.education,
+      achievements: bundle.achievements,
+    };
+
+    const { data: resume, error: rErr } = await client
+      .from("resumes")
+      .insert({
+        user_id: userId,
+        title: body.title || `${targetRole} Resume`,
+        target_role: targetRole,
+        section_order: DEFAULT_SECTION_ORDER,
+      })
+      .select("*")
+      .single();
+    if (rErr || !resume) throw new Error(rErr?.message || "Could not create resume.");
+
+    const { data: version, error: vErr } = await client
+      .from("resume_versions")
+      .insert({
+        resume_id: resume.id,
+        user_id: userId,
+        version_number: 1,
+        target_role: targetRole,
+        change_summary: "Initial generated resume",
+        approval_state: "draft",
+        content,
+      })
+      .select("*")
+      .single();
+    if (vErr || !version) throw new Error(vErr?.message || "Could not save resume version.");
+
+    await client.from("resumes").update({ active_version_id: version.id }).eq("id", resume.id);
+    return {
+      resume: { id: resume.id, title: resume.title, targetRole: resume.target_role, activeVersionId: version.id },
+      version: {
+        id: version.id,
+        versionNumber: version.version_number,
+        targetRole: version.target_role,
+        changeSummary: version.change_summary,
+        approvalState: version.approval_state,
+        content: version.content,
+      },
+    } as T;
+  }
+
+  const resumeDetailMatch = pathname.match(/^\/resumes\/([^/]+)$/);
+  if (resumeDetailMatch && method === "GET") {
+    const id = resumeDetailMatch[1]!;
+    const [{ data: resume }, { data: versions }, { data: suggestions }] = await Promise.all([
+      client.from("resumes").select("*").eq("id", id).eq("user_id", userId).maybeSingle(),
+      client.from("resume_versions").select("*").eq("resume_id", id).order("version_number", { ascending: false }),
+      client.from("resume_suggestions").select("*").eq("resume_id", id),
+    ]);
+    if (!resume) throw new Error("Resume not found.");
+    return {
+      resume: {
+        id: resume.id,
+        title: resume.title,
+        targetRole: resume.target_role,
+        activeVersionId: resume.active_version_id,
+        sectionOrder: resume.section_order ?? DEFAULT_SECTION_ORDER,
+      },
+      versions: (versions ?? []).map((v: Record<string, any>) => ({
+        id: v.id,
+        versionNumber: v.version_number,
+        targetRole: v.target_role,
+        changeSummary: v.change_summary,
+        approvalState: v.approval_state,
+        content: v.content,
+        createdAt: v.created_at,
+      })),
+      suggestions: suggestions ?? [],
+    } as T;
+  }
+
+  const resumeVerMatch = pathname.match(/^\/resumes\/([^/]+)\/versions$/);
+  if (resumeVerMatch && method === "POST") {
+    const resumeId = resumeVerMatch[1]!;
+    const { data: resume } = await client.from("resumes").select("*").eq("id", resumeId).eq("user_id", userId).maybeSingle();
+    if (!resume) throw new Error("Resume not found.");
+    const { data: existing } = await client
+      .from("resume_versions")
+      .select("version_number")
+      .eq("resume_id", resumeId)
+      .order("version_number", { ascending: false })
+      .limit(1);
+    const nextNum = ((existing?.[0]?.version_number as number | undefined) ?? 0) + 1;
+
+    const { data: version, error } = await client
+      .from("resume_versions")
+      .insert({
+        resume_id: resumeId,
+        user_id: userId,
+        version_number: nextNum,
+        target_role: resume.target_role,
+        change_summary: body.changeSummary || `Version ${nextNum}`,
+        approval_state: body.approvalState || "draft",
+        content: body.content,
+      })
+      .select("*")
+      .single();
+    if (error || !version) throw new Error(error?.message || "Could not create resume version.");
+    await client.from("resumes").update({ active_version_id: version.id }).eq("id", resumeId);
+    return { resume, version } as T;
+  }
+
+  // /ats
+  if (pathname === "/ats/analyze" && method === "POST") {
+    let resumeText = String(body.resumeText || "");
+    if (!resumeText && body.resumeVersionId) {
+      const { data: v } = await client
+        .from("resume_versions")
+        .select("content")
+        .eq("id", body.resumeVersionId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (v?.content) resumeText = resumeContentToPlainText(v.content as ResumeContent);
+    }
+    if (!resumeText) {
+      throw new Error("Generate a resume first or paste resume text to analyze.");
+    }
+    const result = evaluateAtsHeuristic(resumeText, String(body.jobDescription || ""));
+    const { data: created, error } = await client
+      .from("ats_analyses")
+      .insert({
+        user_id: userId,
+        resume_version_id: body.resumeVersionId ?? null,
+        job_title: body.jobTitle ?? null,
+        job_description: String(body.jobDescription || ""),
+        overall_score: result.overallScore,
+        result,
+      })
+      .select("*")
+      .single();
+    if (error || !created) throw new Error(error?.message || "Could not save ATS analysis.");
+    return {
+      analysis: {
+        id: created.id,
+        jobTitle: created.job_title,
+        overallScore: created.overall_score,
+        result: created.result,
+        createdAt: created.created_at,
+      },
+    } as T;
+  }
+
+  if (pathname === "/ats/analyses" && method === "GET") {
+    const { data } = await client
+      .from("ats_analyses")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+    return {
+      analyses: (data ?? []).map((a: Record<string, any>) => ({
+        id: a.id,
+        jobTitle: a.job_title,
+        overallScore: a.overall_score,
+        result: a.result,
+        createdAt: a.created_at,
+      })),
+    } as T;
+  }
+
+  // /insights
+  if (pathname === "/insights" && method === "GET") {
+    const [bundle, roadmapsRes, tasksRes] = await Promise.all([
+      fetchUnifiedBundle(client, userId, email),
+      client.from("career_roadmaps").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
+      client.from("roadmap_tasks").select("*").eq("user_id", userId).order("sort_order", { ascending: true }),
+    ]);
+    const skillGaps = classifySkillGaps(bundle.scoringInput);
+    const strong = skillGaps.filter((s) => s.status === "strong");
+    const developing = skillGaps.filter((s) => s.status === "developing");
+    const needsEvidence = skillGaps.filter((s) => s.status === "needs_evidence");
+    const primaryGap = needsEvidence[0] ?? developing[0];
+
+    const roadmaps = (roadmapsRes.data ?? []).map((rm: Record<string, any>) => ({
+      id: rm.id,
+      title: rm.title,
+      planType: rm.plan_type,
+      targetRole: rm.target_role,
+      tasks: (tasksRes.data ?? [])
+        .filter((t: Record<string, any>) => t.roadmap_id === rm.id)
+        .map((t: Record<string, any>) => ({
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          evidenceGoal: t.evidence_goal,
+          completed: t.completed,
+        })),
+    }));
+
+    return {
+      targetRole: bundle.scoringInput.targetRole,
+      skillGaps,
+      summary: {
+        strongCount: strong.length,
+        developingCount: developing.length,
+        needsEvidenceCount: needsEvidence.length,
+      },
+      recommendedProject: primaryGap
+        ? {
+            title: `Build a focused ${primaryGap.skill} deliverable`,
+            description: `Create a documented project showcasing ${primaryGap.skill} for your ${bundle.scoringInput.targetRole} target role.`,
+            targetSkill: primaryGap.skill,
+          }
+        : {
+            title: `Polish flagship ${bundle.scoringInput.targetRole} case study`,
+            description: "Add architecture notes, tests, and benchmarks to your top project.",
+            targetSkill: bundle.scoringInput.targetRole,
+          },
+      roadmaps,
+      portfolioBuilder: {
+        status: "coming_soon",
+        label: "COMING SOON",
+        title: "AI Portfolio Builder",
+        subtitle: "Your projects deserve a dedicated home.",
+      },
+    } as T;
+  }
+
+  if (pathname === "/insights/roadmap" && method === "POST") {
+    const bundle = await fetchUnifiedBundle(client, userId, email);
+    const planType = (body.planType as string) || "30_day";
+    const targetRole = String(body.targetRole || bundle.scoringInput.targetRole);
+    const missing = classifySkillGaps({ ...bundle.scoringInput, targetRole })
+      .filter((g) => g.status !== "strong")
+      .slice(0, 4);
+    const labelMap: Record<string, string> = {
+      "7_day": `7-Day Sprint · ${targetRole}`,
+      "30_day": `30-Day Growth Plan · ${targetRole}`,
+      project: `Project-Based Plan · ${targetRole}`,
+      interview: `Interview Readiness · ${targetRole}`,
+    };
+    const { data: rm, error: rmErr } = await client
+      .from("career_roadmaps")
+      .insert({ user_id: userId, target_role: targetRole, plan_type: planType, title: labelMap[planType] ?? targetRole })
+      .select("*")
+      .single();
+    if (rmErr || !rm) throw new Error(rmErr?.message || "Could not create roadmap.");
+
+    const tasksInput =
+      missing.length > 0
+        ? missing.map((g, idx) => ({
+            roadmap_id: rm.id,
+            user_id: userId,
+            sort_order: idx + 1,
+            title: planType === "interview" ? `Practice ${g.skill} interview scenarios` : `Strengthen ${g.skill} evidence`,
+            description: g.recommendedAction,
+            evidence_goal: `1 verified ${g.skill} artifact`,
+          }))
+        : [
+            {
+              roadmap_id: rm.id,
+              user_id: userId,
+              sort_order: 1,
+              title: `Tailor resume for ${targetRole} applications`,
+              description: "Run ATS checks against 3 real job descriptions.",
+              evidence_goal: "ATS alignment >= 80%",
+            },
+          ];
+    const { data: tasks } = await client.from("roadmap_tasks").insert(tasksInput).select("*");
+    return { roadmap: { id: rm.id, title: rm.title, tasks: tasks ?? [] } } as T;
+  }
+
+  const taskPatchMatch = pathname.match(/^\/insights\/roadmap\/tasks\/([^/]+)$/);
+  if (taskPatchMatch && method === "PATCH") {
+    await client.from("roadmap_tasks").update({ completed: Boolean(body.completed) }).eq("id", taskPatchMatch[1]!).eq("user_id", userId);
+    return { updated: true } as T;
+  }
+
+  // /jobs
+  if (pathname === "/jobs" && method === "GET") {
+    const [bundle, jobsRes, savedRes] = await Promise.all([
+      fetchUnifiedBundle(client, userId, email),
+      client.from("job_listings").select("*").order("created_at", { ascending: false }),
+      client.from("saved_jobs").select("job_listing_id").eq("user_id", userId),
+    ]);
+    const savedSet = new Set((savedRes.data ?? []).map((s: Record<string, any>) => s.job_listing_id));
+    const qFilter = query.get("q")?.toLowerCase() ?? "";
+    const workModeFilter = query.get("workMode");
+    const empFilter = query.get("employmentType");
+
+    let jobs = (jobsRes.data ?? []).map((j: Record<string, any>) => ({
+      id: j.id,
+      userId: j.user_id,
+      sourceType: j.source_type,
+      title: j.title,
+      company: j.company,
+      location: j.location,
+      workMode: j.work_mode,
+      employmentType: j.employment_type,
+      requiredSkills: j.required_skills ?? [],
+      description: j.description,
+      applyUrl: j.apply_url,
+      createdAt: j.created_at,
+    }));
+
+    if (jobs.length === 0) {
+      jobs = DEV_SAMPLE_JOBS.map((j) => ({ ...j, userId: null, createdAt: new Date().toISOString() }));
+    }
+
+    const filtered = jobs.filter((job) => {
+      if (workModeFilter && workModeFilter !== "all" && job.workMode !== workModeFilter) return false;
+      if (empFilter && empFilter !== "all" && job.employmentType !== empFilter) return false;
+      if (qFilter) {
+        const hay = `${job.title} ${job.company} ${job.location} ${job.requiredSkills.join(" ")}`.toLowerCase();
+        if (!hay.includes(qFilter)) return false;
+      }
+      return true;
+    });
+
+    const enriched = filtered.map((job) => {
+      const match = computeJobMatchScore(
+        bundle.scoringInput,
+        job as any,
+        bundle.preferences.workMode,
+        bundle.preferences.preferredCity,
+      );
+      return {
+        ...job,
+        isSaved: savedSet.has(job.id),
+        isIllustrativeSample: job.sourceType === "dev_sample",
+        matchScore: match.score,
+        matchedSkills: match.matchedSkills,
+        missingSkills: match.missingSkills,
+        matchExplanation: match.explanation,
+      };
+    });
+    enriched.sort((a, b) => b.matchScore - a.matchScore);
+
+    return {
+      sourceStatus: "supabase_cloud_or_user_submitted",
+      disclaimer: "Job match scores are explainable profile-to-requirement estimates and never imply guaranteed shortlisting.",
+      jobs: enriched,
+    } as T;
+  }
+
+  if (pathname === "/jobs/submit" && method === "POST") {
+    const { data: job, error } = await client
+      .from("job_listings")
+      .insert({
+        user_id: userId,
+        source_type: "user_submitted",
+        title: body.title,
+        company: body.company,
+        location: body.location ?? "Remote",
+        work_mode: body.workMode ?? "remote",
+        employment_type: body.employmentType ?? "full_time",
+        required_skills: body.requiredSkills ?? [],
+        description: body.description ?? "",
+        apply_url: body.applyUrl ?? null,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return { job } as T;
+  }
+
+  const jobSaveMatch = pathname.match(/^\/jobs\/([^/]+)\/save$/);
+  if (jobSaveMatch) {
+    const jobId = jobSaveMatch[1]!;
+    if (jobId.startsWith("dev-sample-")) {
+      return { saved: method === "POST" } as T;
+    }
+    if (method === "POST") {
+      await client.from("saved_jobs").upsert({ user_id: userId, job_listing_id: jobId }, { onConflict: "user_id,job_listing_id" });
+    } else {
+      await client.from("saved_jobs").delete().eq("user_id", userId).eq("job_listing_id", jobId);
+    }
+    return { saved: method === "POST" } as T;
+  }
+
+  // /ai
+  if (pathname === "/ai/conversations" && method === "GET") {
+    const { data } = await client
+      .from("ai_conversations")
+      .select("*")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false });
+    return { conversations: data ?? [] } as T;
+  }
+
+  if (pathname === "/ai/conversations" && method === "POST") {
+    const { data: conversation, error } = await client
+      .from("ai_conversations")
+      .insert({ user_id: userId, title: body.title || "Career Copilot" })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return { conversation } as T;
+  }
+
+  const convMatch = pathname.match(/^\/ai\/conversations\/([^/]+)$/);
+  if (convMatch && method === "GET") {
+    const id = convMatch[1]!;
+    const [{ data: conversation }, { data: messages }] = await Promise.all([
+      client.from("ai_conversations").select("*").eq("id", id).eq("user_id", userId).maybeSingle(),
+      client.from("ai_messages").select("*").eq("conversation_id", id).order("created_at", { ascending: true }),
+    ]);
+    return {
+      conversation,
+      messages: (messages ?? []).map((m: Record<string, any>) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        evidenceRefs: m.evidence_refs ?? [],
+        createdAt: m.created_at,
+      })),
+    } as T;
+  }
+
+  if (convMatch && method === "DELETE") {
+    await client.from("ai_conversations").delete().eq("id", convMatch[1]!).eq("user_id", userId);
+    return { deleted: true } as T;
+  }
+
+  const msgMatch = pathname.match(/^\/ai\/conversations\/([^/]+)\/messages$/);
+  if (msgMatch && method === "POST") {
+    const convId = msgMatch[1]!;
+    const content = String(body.content || "").trim();
+    const bundle = await fetchUnifiedBundle(client, userId, email);
+    const gaps = classifySkillGaps(bundle.scoringInput);
+    const strong = gaps.filter((g) => g.status === "strong").map((g) => g.skill);
+    const missing = gaps.filter((g) => g.status === "needs_evidence").map((g) => g.skill);
+
+    await client.from("ai_messages").insert({
+      conversation_id: convId,
+      user_id: userId,
+      role: "user",
+      content,
+    });
+
+    const qLower = content.toLowerCase();
+    let reply: string;
+    if (qLower.includes("resume")) {
+      reply =
+        bundle.resumes.length === 0
+          ? `Verified status: You haven't generated a weResume resume yet, with ${bundle.projects.length} project(s) and ${bundle.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume in the Resume tab, then add measurable outcomes.`
+          : `Verified facts: You have ${bundle.resumes.length} resume(s) targeting ${bundle.scoringInput.targetRole}, with ${bundle.projects.length} project(s) and ${bundle.experiences.length} experience entry(s).\n\nSuggestion: Highlight impact metrics and verify ${missing.slice(0, 2).join(" and ") || "project links"} with repository evidence.`;
+    } else if (qLower.includes("roadmap") || qLower.includes("30-day") || qLower.includes("plan")) {
+      reply = `For ${bundle.scoringInput.targetRole}, your current readiness score is ${bundle.readiness.totalScore}/100.\n\nSuggested focus:\n1. Close evidence gaps: ${missing.slice(0, 3).join(", ") || "add deeper benchmarks"}.\n2. Ship one project with automated tests and a live URL.\n3. Run an ATS check from the Resume tab.`;
+    } else {
+      reply = `Based on your weResume profile for ${bundle.scoringInput.targetRole} (readiness ${bundle.readiness.totalScore}/100):\n• Verified strengths: ${strong.length > 0 ? strong.join(", ") : "no strong verified skills yet"}.\n• Evidence gaps: ${missing.length > 0 ? missing.slice(0, 4).join(", ") : "none across core benchmarks"}.\n• Connected sources: ${bundle.connectedAccounts.filter((a) => a.status === "connected").map((a) => a.provider).join(", ") || "none connected yet"}.\n\nConnect your API Server in Profile settings for live Gemini 2.5 Flash reasoning.`;
+    }
+
+    const evidenceRefs = [
+      { label: `Target Role: ${bundle.scoringInput.targetRole}` },
+      { label: `Readiness: ${bundle.readiness.totalScore}/100` },
+    ];
+    const { data: assistantMsg, error } = await client
+      .from("ai_messages")
+      .insert({
+        conversation_id: convId,
+        user_id: userId,
+        role: "assistant",
+        content: reply,
+        evidence_refs: evidenceRefs,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+
+    return {
+      message: {
+        id: assistantMsg.id,
+        role: assistantMsg.role,
+        content: assistantMsg.content,
+        evidenceRefs: assistantMsg.evidence_refs ?? [],
+      },
+      disclaimer: "AI responses are career guidance grounded in your profile, not a hiring guarantee.",
+    } as T;
+  }
+
+  // /privacy/export
+  if (pathname === "/privacy/export" && method === "GET") {
+    const bundle = await fetchUnifiedBundle(client, userId, email);
+    return { exportedAt: new Date().toISOString(), ...bundle } as T;
+  }
+
+  throw new Error(`Endpoint ${method} ${pathname} requires an active weResume API Server connection.`);
+}
