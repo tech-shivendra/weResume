@@ -19,12 +19,35 @@ export default function IntegrationsScreen() {
   const [solvedCount, setSolvedCount] = useState("");
   const [rating, setRating] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncBanner, setSyncBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["integrations"],
     queryFn: novaApi.getIntegrations,
   });
+
+  async function handleSyncAll() {
+    setSyncingAll(true);
+    setSyncBanner(null);
+    try {
+      const res = await novaApi.syncAllAccounts();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+        queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+      ]);
+      setSyncBanner(
+        res.syncedProviders.length > 0
+          ? `Synced latest skills & stats from ${res.syncedProviders.join(", ")}.`
+          : "All live connected profiles are up to date.",
+      );
+    } finally {
+      setSyncingAll(false);
+    }
+  }
 
   function openConnectModal(item: Record<string, any>) {
     setSelected(item);
@@ -81,7 +104,15 @@ export default function IntegrationsScreen() {
       </Pressable>
 
       <NovaHeadline>Bring your tools together</NovaHeadline>
-      <NovaSubtitle>Connect once. See everything in your profile.</NovaSubtitle>
+      <NovaSubtitle>Connect once. Skills, repos, and coding stats auto-update across your profile.</NovaSubtitle>
+
+      {syncBanner ? <Text style={styles.syncBannerText}>{syncBanner}</Text> : null}
+
+      <PrimaryButton
+        title="Sync all connected live profiles"
+        onPress={() => void handleSyncAll()}
+        loading={syncingAll}
+      />
 
       <IntegrationsHubIllustration />
 
@@ -161,7 +192,11 @@ export default function IntegrationsScreen() {
                 <TextInput
                   value={handleOrUrl}
                   onChangeText={setHandleOrUrl}
-                  placeholder={selected.provider === "github" ? "GitHub username (or use OAuth below)" : selected.inputPlaceholder}
+                  placeholder={
+                    selected.provider === "github"
+                      ? "GitHub username (e.g. octocat) or OAuth"
+                      : `${selected.displayName} username or profile URL`
+                  }
                   placeholderTextColor={novaColors.textMuted}
                   autoCapitalize="none"
                   style={styles.input}
@@ -350,5 +385,10 @@ const styles = StyleSheet.create({
     fontFamily: novaFonts.medium,
     fontSize: 11.5,
     color: novaColors.danger,
+  },
+  syncBannerText: {
+    fontFamily: novaFonts.medium,
+    fontSize: 12,
+    color: novaColors.success,
   },
 });

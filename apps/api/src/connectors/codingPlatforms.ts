@@ -21,6 +21,30 @@ const DOMAIN_PATTERNS: Record<
   unstop: /^https?:\/\/(www\.)?unstop\.com\/u\/[A-Za-z0-9_.-]+\/?$/i,
 };
 
+const PROFILE_URL_TEMPLATES: Record<
+  "leetcode" | "codechef" | "geeksforgeeks" | "hackerrank" | "unstop",
+  (handle: string) => string
+> = {
+  leetcode: (h) => `https://leetcode.com/u/${h}`,
+  codechef: (h) => `https://www.codechef.com/users/${h}`,
+  geeksforgeeks: (h) => `https://www.geeksforgeeks.org/user/${h}`,
+  hackerrank: (h) => `https://www.hackerrank.com/profile/${h}`,
+  unstop: (h) => `https://unstop.com/u/${h}`,
+};
+
+function normalizeHandleOrUrl(
+  provider: "leetcode" | "codechef" | "geeksforgeeks" | "hackerrank" | "unstop",
+  input?: string,
+): string {
+  const trimmed = input?.trim() ?? "";
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[A-Za-z0-9_.-]{2,48}$/.test(trimmed)) {
+    return PROFILE_URL_TEMPLATES[provider](trimmed);
+  }
+  return trimmed;
+}
+
 /**
  * Compliant connector for platforms without unrestricted public OAuth APIs.
  * Validates the user-provided profile URL and normalizes explicitly user-confirmed
@@ -36,7 +60,7 @@ export class VerifiedUrlPlatformConnector implements PlatformConnector {
   }
 
   async connect(input: ConnectInitInput): Promise<ConnectInitResult> {
-    const rawUrl = input.handleOrUrl?.trim();
+    const rawUrl = normalizeHandleOrUrl(this.provider, input.handleOrUrl);
     if (!rawUrl || !DOMAIN_PATTERNS[this.provider].test(rawUrl)) {
       throw new AppError(
         400,

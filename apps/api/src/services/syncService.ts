@@ -236,6 +236,49 @@ export async function enqueueSyncJob(
   return job;
 }
 
+export async function syncAllConnectedAccounts(
+  userId: string,
+  options?: { onlyIfStaleMinutes?: number },
+): Promise<{ syncedProviders: string[]; skippedProviders: string[] }> {
+  const store = getStore();
+  const accounts = await store.listConnectedAccounts(userId);
+  const nowMs = Date.now();
+  const staleMs = (options?.onlyIfStaleMinutes ?? 0) * 60 * 1000;
+
+  const syncedProviders: string[] = [];
+  const skippedProviders: string[] = [];
+
+  for (const acc of accounts) {
+    const canSyncLive = acc.provider === "github" || acc.provider === "codeforces";
+    if (!canSyncLive || acc.status === "disconnected") {
+      continue;
+    }
+    if (acc.provider === "github" && acc.authMode === "oauth" && !acc.usernameOrUrl) {
+      skippedProviders.push(acc.provider);
+      continue;
+    }
+    if (staleMs > 0 && acc.lastSyncedAt) {
+      const ageMs = nowMs - new Date(acc.lastSyncedAt).getTime();
+      if (Number.isFinite(ageMs) && ageMs < staleMs) {
+        skippedProviders.push(acc.provider);
+        continue;
+      }
+    }
+
+    try {
+      await enqueueSyncJob(userId, acc.id, acc.provider, {
+        runImmediately: true,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      syncedProviders.push(acc.provider);
+    } catch {
+      skippedProviders.push(acc.provider);
+    }
+  }
+
+  return { syncedProviders, skippedProviders };
+}
+
 export function startSyncWorker(): void {
   if (env.redisUrl && !bullQueue) {
     try {

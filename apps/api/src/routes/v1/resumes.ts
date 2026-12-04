@@ -9,6 +9,7 @@ import {
   generateInitialResume,
   renderResumePdfBuffer,
   resolveResumeSuggestion,
+  syncAndBuildLatestResume,
 } from "../../services/resumeService.js";
 
 const router = Router();
@@ -50,6 +51,24 @@ router.post(
   async (req, res, next) => {
     try {
       const result = await generateInitialResume(req.auth!.userId, req.body);
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/sync-and-build",
+  validateBody(
+    z.object({
+      title: z.string().trim().min(1).max(120).optional(),
+      targetRole: z.string().trim().min(1).max(100).optional(),
+    }).optional(),
+  ),
+  async (req, res, next) => {
+    try {
+      const result = await syncAndBuildLatestResume(req.auth!.userId, req.body);
       res.status(201).json(result);
     } catch (err) {
       next(err);

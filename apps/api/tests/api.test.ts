@@ -350,4 +350,90 @@ describe("Nova API End-to-End Flow & Security", () => {
     expect(redirectLocation).toContain("weresume://auth/callback");
     expect(redirectLocation).toContain("token=");
   });
+
+  it("syncs all live connected profiles and rebuilds the active resume version in one click", async () => {
+    const auth = await authenticateUser("oneclick@nova.test", "One Click Builder");
+
+    let repoCallCount = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/users/oneclickdev")) {
+        return new Response(
+          JSON.stringify({ id: 77, login: "oneclickdev", html_url: "https://github.com/oneclickdev", public_repos: 2, followers: 5 }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/users/oneclickdev/repos")) {
+        repoCallCount += 1;
+        const repos =
+          repoCallCount <= 2
+            ? [
+                {
+                  id: 9001,
+                  name: "alpha-api",
+                  full_name: "oneclickdev/alpha-api",
+                  description: "TypeScript API",
+                  html_url: "https://github.com/oneclickdev/alpha-api",
+                  language: "TypeScript",
+                  topics: ["node"],
+                  stargazers_count: 5,
+                  fork: false,
+                  updated_at: "2026-12-04T00:00:00Z",
+                },
+              ]
+            : [
+                {
+                  id: 9001,
+                  name: "alpha-api",
+                  full_name: "oneclickdev/alpha-api",
+                  description: "TypeScript API",
+                  html_url: "https://github.com/oneclickdev/alpha-api",
+                  language: "TypeScript",
+                  topics: ["node"],
+                  stargazers_count: 10,
+                  fork: false,
+                  updated_at: "2026-12-04T00:00:00Z",
+                },
+                {
+                  id: 9002,
+                  name: "beta-ml",
+                  full_name: "oneclickdev/beta-ml",
+                  description: "Python ML pipeline",
+                  html_url: "https://github.com/oneclickdev/beta-ml",
+                  language: "Python",
+                  topics: ["pytorch"],
+                  stargazers_count: 8,
+                  fork: false,
+                  updated_at: "2026-12-04T01:00:00Z",
+                },
+              ];
+        return new Response(JSON.stringify(repos), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const ghRes = await request(app)
+      .post("/api/v1/integrations/github/connect")
+      .set("Authorization", `Bearer ${auth.accessToken}`)
+      .send({ handleOrUrl: "oneclickdev", authMode: "public_handle" });
+    expect(ghRes.status).toBe(201);
+
+    const build1 = await request(app)
+      .post("/api/v1/resumes/sync-and-build")
+      .set("Authorization", `Bearer ${auth.accessToken}`)
+      .send({});
+    expect(build1.status).toBe(201);
+    expect(build1.body.version.versionNumber).toBe(1);
+    expect(build1.body.version.content.projects).toHaveLength(1);
+
+    const build2 = await request(app)
+      .post("/api/v1/resumes/sync-and-build")
+      .set("Authorization", `Bearer ${auth.accessToken}`)
+      .send({});
+    expect(build2.status).toBe(201);
+    expect(build2.body.syncedProviders).toContain("github");
+    expect(build2.body.version.versionNumber).toBe(2);
+    expect(build2.body.version.content.projects).toHaveLength(2);
+    expect(build2.body.version.content.skills.some((s: { name: string }) => s.name === "Python")).toBe(true);
+  });
 });

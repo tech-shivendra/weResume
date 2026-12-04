@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons";
@@ -17,13 +17,42 @@ function formatTodayLabel(): string {
 
 export default function HomeDashboardScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [rubricOpen, setRubricOpen] = useState(false);
   const [serverModalOpen, setServerModalOpen] = useState(false);
+  const autoSyncedRef = useRef(false);
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ["dashboard"],
     queryFn: novaApi.getDashboard,
   });
+
+  useEffect(() => {
+    if (autoSyncedRef.current) return;
+    autoSyncedRef.current = true;
+    void novaApi
+      .syncAllAccounts(10)
+      .then((res) => {
+        if (res.syncedProviders.length > 0) {
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+            queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+            queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+            queryClient.invalidateQueries({ queryKey: ["insights"] }),
+          ]);
+        }
+      })
+      .catch(() => {});
+  }, [queryClient]);
+
+  async function handleRefreshDashboard() {
+    await novaApi.syncAllAccounts().catch(() => {});
+    await Promise.all([
+      refetch(),
+      queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+      queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+    ]);
+  }
 
   if (isLoading) {
     return (
@@ -70,7 +99,7 @@ export default function HomeDashboardScreen() {
   };
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+    <NovaScreen refreshing={isRefetching} onRefresh={() => void handleRefreshDashboard()}>
       {/* Greeting header */}
       <View style={styles.greetingRow}>
         <View style={styles.greetingCopy}>

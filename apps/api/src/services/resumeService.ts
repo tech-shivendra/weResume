@@ -4,15 +4,16 @@ import { getStore } from "../db/index.js";
 import type { ResumeRecord, ResumeVersionRecord } from "../db/types.js";
 import { AppError } from "../middleware/validate.js";
 import { recomputeReadiness } from "./profileService.js";
+import { syncAllConnectedAccounts } from "./syncService.js";
 
 const DEFAULT_SECTION_ORDER = ["summary", "experience", "projects", "skills", "education", "achievements"];
 
-export async function generateInitialResume(
+export async function buildResumeContentFromProfile(
   userId: string,
-  options?: { title?: string; targetRole?: string },
-): Promise<{ resume: ResumeRecord; version: ResumeVersionRecord }> {
+  options?: { targetRole?: string },
+): Promise<{ targetRole: string; content: ResumeContent }> {
   const store = getStore();
-  const [profile, prefs, career, experiences, projects, skills, education, achievements, accounts] =
+  const [profile, prefs, career, experiences, projects, skills, education, achievements, accounts, codingStats] =
     await Promise.all([
       store.getProfile(userId),
       store.getPreferences(userId),
@@ -23,6 +24,7 @@ export async function generateInitialResume(
       store.listEducation(userId),
       store.listAchievements(userId),
       store.listConnectedAccounts(userId),
+      store.listCodingStats(userId),
     ]);
 
   const targetRole =
@@ -46,6 +48,26 @@ export async function generateInitialResume(
     `${targetRole} focused on building reliable, well-structured software${
       topSkills.length > 0 ? ` with ${topSkills.slice(0, 4).join(", ")}` : ""
     }${projects.length > 0 ? `, backed by ${projects.length} documented project(s)` : ""}.`;
+
+  const statAchievements = codingStats
+    .map((stat) => {
+      const m = stat.metrics as Record<string, unknown>;
+      const parts: string[] = [];
+      if (typeof m.rating === "number" && m.rating > 0) parts.push(`Rating ${m.rating}`);
+      if (typeof m.solvedProblems === "number" && m.solvedProblems > 0) parts.push(`${m.solvedProblems} solved`);
+      if (typeof m.publicRepos === "number" && m.publicRepos > 0) parts.push(`${m.publicRepos} public repos`);
+      if (typeof m.totalStars === "number" && m.totalStars > 0) parts.push(`${m.totalStars} stars`);
+      if (parts.length === 0) return null;
+      return {
+        id: `stat:${stat.id}`,
+        title: `${stat.provider.toUpperCase()} Profile (${stat.handle})`,
+        issuerOrEvent: parts.join(" · "),
+        type: "achievement" as const,
+        awardedAt: null,
+        credentialUrl: null,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
   const content: ResumeContent = {
     header: {
@@ -93,15 +115,28 @@ export async function generateInitialResume(
       endYear: ed.endYear,
       grade: ed.grade,
     })),
-    achievements: achievements.map((a) => ({
-      id: a.id,
-      title: a.title,
-      issuerOrEvent: a.issuerOrEvent,
-      type: a.type,
-      awardedAt: a.awardedAt,
-      credentialUrl: a.credentialUrl,
-    })),
+    achievements: [
+      ...achievements.map((a) => ({
+        id: a.id,
+        title: a.title,
+        issuerOrEvent: a.issuerOrEvent,
+        type: a.type,
+        awardedAt: a.awardedAt,
+        credentialUrl: a.credentialUrl,
+      })),
+      ...statAchievements,
+    ],
   };
+
+  return { targetRole, content };
+}
+
+export async function generateInitialResume(
+  userId: string,
+  options?: { title?: string; targetRole?: string },
+): Promise<{ resume: ResumeRecord; version: ResumeVersionRecord }> {
+  const store = getStore();
+  const { targetRole, content } = await buildResumeContentFromProfile(userId, options);
 
   const resume = await store.createResume(userId, {
     title: options?.title || `${targetRole} Resume`,
@@ -122,6 +157,36 @@ export async function generateInitialResume(
   const updatedResume = (await store.updateResume(userId, resume.id, { activeVersionId: version.id }))!;
   await recomputeReadiness(userId);
   return { resume: updatedResume, version };
+}
+
+export async function syncAndBuildLatestResume(
+  userId: string,
+  options?: { title?: string; targetRole?: string },
+): Promise<{ resume: ResumeRecord; version: ResumeVersionRecord; syncedProviders: string[] }> {
+  const { syncedProviders } = await syncAllConnectedAccounts(userId);
+  const store = getStore();
+  const existingResumes = await store.listResumes(userId);
+  const targetResume = existingResumes[0];
+
+  if (!targetResume) {
+    const initial = await generateInitialResume(userId, options);
+    return { ...initial, syncedProviders };
+  }
+
+  const { targetRole, content } = await buildResumeContentFromProfile(userId, {
+    targetRole: options?.targetRole ?? targetResume.targetRole,
+  });
+  const updated = await createNewResumeVersion(userId, targetResume.id, {
+    targetRole,
+    changeSummary:
+      syncedProviders.length > 0
+        ? `One-click sync (${syncedProviders.join(", ")}) & rebuild`
+        : "One-click rebuild from latest profile",
+    content,
+    approvalState: "approved",
+  });
+
+  return { ...updated, syncedProviders };
 }
 
 export async function createNewResumeVersion(

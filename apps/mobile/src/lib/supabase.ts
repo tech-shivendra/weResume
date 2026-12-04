@@ -63,6 +63,42 @@ export async function finalizeAuthenticatedSession(params: {
   const { setSession } = useAuthStore.getState();
   await setSession(params.accessToken, params.fallbackUser ?? null, params.refreshToken ?? null);
 
+  const client = createAuthedSupabaseClient(params.accessToken);
+  if (client) {
+    try {
+      const { data } = await client.auth.getUser(params.accessToken);
+      const authUser = data.user;
+      const isLinkedInUser =
+        authUser?.app_metadata?.provider === "linkedin_oidc" ||
+        authUser?.identities?.some((id) => id.provider === "linkedin_oidc");
+      if (authUser && isLinkedInUser) {
+        const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+        await client.from("connected_accounts").upsert(
+          {
+            user_id: authUser.id,
+            provider: "linkedin",
+            external_user_id: authUser.id,
+            username_or_url: authUser.email ?? null,
+            auth_mode: "oauth",
+            status: "connected",
+            scopes: ["openid", "profile", "email"],
+            metadata: {
+              name: typeof meta.full_name === "string" ? meta.full_name : typeof meta.name === "string" ? meta.name : null,
+              email: authUser.email ?? null,
+              avatarUrl: typeof meta.avatar_url === "string" ? meta.avatar_url : null,
+              note: "LinkedIn OpenID connected automatically at sign-in.",
+            },
+            last_synced_at: new Date().toISOString(),
+            last_error: null,
+          },
+          { onConflict: "user_id,provider" },
+        );
+      }
+    } catch {
+      // Non-fatal if connected_accounts sync fails silently during sign-in
+    }
+  }
+
   try {
     const me = await novaApi.getMe();
     await setSession(params.accessToken, me.profile, params.refreshToken ?? null);

@@ -20,6 +20,7 @@ export default function ResumeBuilderScreen() {
   const [field2, setField2] = useState("");
   const [field3, setField3] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["resumes"],
@@ -47,11 +48,38 @@ export default function ResumeBuilderScreen() {
   async function handleGenerateResume() {
     setBusy(true);
     setErrorMsg(null);
+    setSyncNotice(null);
     try {
-      await novaApi.generateResume();
+      const res = await novaApi.syncAndBuildResume();
       await refreshAll();
+      if (res.syncedProviders && res.syncedProviders.length > 0) {
+        setSyncNotice(`Synced ${res.syncedProviders.join(", ")} and built latest resume.`);
+      }
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not generate resume.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOneClickRebuild() {
+    if (!resume) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setSyncNotice(null);
+    try {
+      const res = await novaApi.syncAndBuildResume({
+        title: resume.title,
+        targetRole: resume.targetRole,
+      });
+      await refreshAll();
+      setSyncNotice(
+        res.syncedProviders && res.syncedProviders.length > 0
+          ? `Synced ${res.syncedProviders.join(", ")} & built Version ${String(res.version.versionNumber).padStart(2, "0")}.`
+          : `Rebuilt Version ${String(res.version.versionNumber).padStart(2, "0")} from your latest profile.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Could not sync & rebuild resume.");
     } finally {
       setBusy(false);
     }
@@ -159,7 +187,7 @@ export default function ResumeBuilderScreen() {
             Works even with a partial profile. Every claim keeps provenance to your synced or entered records.
           </Text>
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-          <PrimaryButton title="Generate initial resume" onPress={handleGenerateResume} loading={busy} />
+          <PrimaryButton title="Sync profiles & build resume" onPress={handleGenerateResume} loading={busy} />
         </NovaCard>
       ) : (
         <>
@@ -175,6 +203,13 @@ export default function ResumeBuilderScreen() {
             <Text style={styles.cardTitle}>
               {resume.targetRole} · Version {String(activeVersion.versionNumber).padStart(2, "0")}
             </Text>
+            {syncNotice ? <Text style={styles.syncNotice}>{syncNotice}</Text> : null}
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+            <PrimaryButton
+              title="One-click sync & rebuild resume"
+              onPress={() => void handleOneClickRebuild()}
+              loading={busy}
+            />
             <View style={styles.btnRow}>
               <SecondaryButton
                 title="Preview & PDF"
@@ -434,5 +469,10 @@ const styles = StyleSheet.create({
     fontFamily: novaFonts.medium,
     fontSize: 11.5,
     color: novaColors.danger,
+  },
+  syncNotice: {
+    fontFamily: novaFonts.medium,
+    fontSize: 11.5,
+    color: novaColors.success,
   },
 });

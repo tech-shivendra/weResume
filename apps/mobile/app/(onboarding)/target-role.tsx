@@ -1,6 +1,6 @@
 import { EMPLOYMENT_TYPES, EXPERIENCE_LEVELS, TARGET_ROLES, WORK_MODES } from "@nova/shared";
-import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
@@ -30,6 +30,8 @@ export default function TargetRoleOnboardingScreen() {
   const [workMode, setWorkMode] = useState<(typeof WORK_MODES)[number]>("remote");
   const [employmentType, setEmploymentType] = useState<(typeof EMPLOYMENT_TYPES)[number] | null>("internship");
   const [connectedCount, setConnectedCount] = useState(0);
+  const [fetchedSkillsCount, setFetchedSkillsCount] = useState(0);
+  const [fetchedProjectsCount, setFetchedProjectsCount] = useState(0);
   const [integrations, setIntegrations] = useState<Array<Record<string, any>>>([]);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -47,28 +49,38 @@ export default function TargetRoleOnboardingScreen() {
     if (p.employmentType) setEmploymentType(p.employmentType);
   }
 
-  async function loadInitialOnboarding() {
+  const loadInitialOnboarding = useCallback(async () => {
     try {
-      const [me, intRes] = await Promise.all([novaApi.getMe(), novaApi.getIntegrations()]);
+      const [me, intRes, cpRes] = await Promise.all([
+        novaApi.getMe(),
+        novaApi.getIntegrations(),
+        novaApi.getCareerProfile().catch(() => null),
+      ]);
       setFullName(me.profile.fullName ?? "");
-      setStep(Math.max(2, Math.min(6, me.profile.onboardingStep || 2)));
+      setStep((prev) => Math.max(prev, Math.min(6, me.profile.onboardingStep || 2)));
       applyPreferences(me.preferences as Record<string, any>);
       setIntegrations(intRes.integrations);
       setConnectedCount(intRes.integrations.filter((i) => i.account?.status === "connected").length);
+      if (cpRes) {
+        setFetchedSkillsCount(Array.isArray(cpRes.skills) ? cpRes.skills.length : 0);
+        setFetchedProjectsCount(Array.isArray(cpRes.projects) ? cpRes.projects.length : 0);
+      }
       setShowServerLink(false);
     } catch {
       const fallback = await loadOnboardingViaSupabase().catch(() => null);
       if (fallback) {
         setFullName(fallback.profile.fullName ?? "");
-        setStep(Math.max(2, Math.min(6, fallback.profile.onboardingStep || 2)));
+        setStep((prev) => Math.max(prev, Math.min(6, fallback.profile.onboardingStep || 2)));
         applyPreferences(fallback.preferences as Record<string, any>);
       }
     }
-  }
-
-  useEffect(() => {
-    void loadInitialOnboarding();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadInitialOnboarding();
+    }, [loadInitialOnboarding]),
+  );
 
   async function savePreferencesAndAdvance(nextStep: number) {
     setErrorMsg(null);
@@ -138,6 +150,9 @@ export default function TargetRoleOnboardingScreen() {
         onboardingStep: 6,
         onboardingCompleted: true,
       });
+      if (connectedCount > 0) {
+        await novaApi.syncAndBuildResume({ targetRole: headline }).catch(() => {});
+      }
       setUser(res.profile);
       router.replace("/(tabs)");
     } catch (err) {
@@ -319,15 +334,15 @@ export default function TargetRoleOnboardingScreen() {
         <>
           <NovaHeadline>Connect your platforms</NovaHeadline>
           <NovaSubtitle>
-            Import repositories or coding activity, or skip for now and connect later from Profile.
+            Fetch verified skills, repositories, and coding stats right at setup. Manual editing stays optional later.
           </NovaSubtitle>
 
           <NovaCard>
             <Text style={styles.sectionLabel}>
-              Available integrations ({connectedCount} connected)
+              Connected profiles ({connectedCount}) · {fetchedSkillsCount} skills · {fetchedProjectsCount} projects fetched
             </Text>
             <View style={styles.intList}>
-              {integrations.slice(0, 4).map((item) => (
+              {integrations.map((item) => (
                 <Pressable
                   key={item.provider}
                   onPress={() => router.push("/integrations")}
@@ -348,7 +363,7 @@ export default function TargetRoleOnboardingScreen() {
                 </Pressable>
               ))}
             </View>
-            <SecondaryButton title="Explore all 8 platforms" onPress={() => router.push("/integrations")} />
+            <SecondaryButton title="Connect or manage platforms" onPress={() => router.push("/integrations")} />
           </NovaCard>
         </>
       ) : null}
@@ -357,7 +372,7 @@ export default function TargetRoleOnboardingScreen() {
         <>
           <NovaHeadline>Review your initial profile</NovaHeadline>
           <NovaSubtitle>
-            Here is what weResume has set up so far. Missing items can be added anytime on your dashboard.
+            Here is what weResume fetched and set up for you. All synced platforms stay up to date automatically.
           </NovaSubtitle>
 
           <NovaCard>
@@ -370,7 +385,9 @@ export default function TargetRoleOnboardingScreen() {
             <Text style={styles.reviewRow}>
               Location · {[preferredCity, country].filter(Boolean).join(", ")} ({workMode})
             </Text>
-            <Text style={styles.reviewRow}>Connected accounts · {connectedCount}</Text>
+            <Text style={styles.reviewRow}>
+              Connected accounts · {connectedCount} ({fetchedSkillsCount} skills · {fetchedProjectsCount} projects fetched)
+            </Text>
           </NovaCard>
 
           <NovaCard>

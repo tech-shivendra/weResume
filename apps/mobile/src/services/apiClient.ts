@@ -234,6 +234,12 @@ export const novaApi = {
   syncAccount: (accountId: string) =>
     apiRequest<Record<string, any>>(`/integrations/${accountId}/sync`, { method: "POST" }),
 
+  syncAllAccounts: (onlyIfStaleMinutes?: number) =>
+    apiRequest<{ syncedProviders: string[]; accounts: Array<Record<string, any>> }>("/integrations/sync-all", {
+      method: "POST",
+      body: JSON.stringify(onlyIfStaleMinutes !== undefined ? { onlyIfStaleMinutes } : {}),
+    }),
+
   disconnectAccount: (accountId: string) =>
     apiRequest<Record<string, any>>(`/integrations/${accountId}`, { method: "DELETE" }),
 
@@ -244,6 +250,15 @@ export const novaApi = {
       method: "POST",
       body: JSON.stringify(body ?? {}),
     }),
+
+  syncAndBuildResume: (body?: { title?: string; targetRole?: string }) =>
+    apiRequest<{ resume: Record<string, any>; version: Record<string, any>; syncedProviders?: string[] }>(
+      "/resumes/sync-and-build",
+      {
+        method: "POST",
+        body: JSON.stringify(body ?? {}),
+      },
+    ),
 
   getResumeDetail: (id: string) =>
     apiRequest<{ resume: Record<string, any>; versions: Array<Record<string, any>>; suggestions: Array<Record<string, any>> }>(

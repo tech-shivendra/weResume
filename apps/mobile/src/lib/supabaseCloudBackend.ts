@@ -408,6 +408,35 @@ async function upsertCanonicalSkill(
   };
 }
 
+const PROFILE_URL_TEMPLATES: Record<string, (handle: string) => string> = {
+  leetcode: (h) => `https://leetcode.com/u/${h}`,
+  codechef: (h) => `https://www.codechef.com/users/${h}`,
+  geeksforgeeks: (h) => `https://www.geeksforgeeks.org/user/${h}`,
+  hackerrank: (h) => `https://www.hackerrank.com/profile/${h}`,
+  unstop: (h) => `https://unstop.com/u/${h}`,
+};
+
+function normalizeProviderUrl(provider: string, rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const tpl = PROFILE_URL_TEMPLATES[provider];
+  if (tpl && /^[A-Za-z0-9_.-]{2,48}$/.test(trimmed)) {
+    return tpl(trimmed);
+  }
+  return trimmed;
+}
+
+function mapTagToCanonicalSkill(tag: string): string | null {
+  const t = tag.toLowerCase();
+  if (t.includes("dp") || t.includes("dynamic")) return "Algorithms";
+  if (t.includes("graph") || t.includes("tree") || t.includes("binary search") || t.includes("greedy")) {
+    return "Algorithms";
+  }
+  if (t.includes("data structures") || t.includes("dsu") || t.includes("segment")) return "Data Structures";
+  return null;
+}
+
 async function syncPublicGitHub(client: SupabaseClient, userId: string, username: string) {
   const handle = username.replace(/^https?:\/\/(www\.)?github\.com\//i, "").replace(/\/.*$/, "").trim();
   if (!handle) throw new Error("Enter your GitHub username (e.g. octocat).");
@@ -416,13 +445,16 @@ async function syncPublicGitHub(client: SupabaseClient, userId: string, username
     fetch(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
       headers: { Accept: "application/vnd.github+json" },
     }),
-    fetch(`https://api.github.com/users/${encodeURIComponent(handle)}/repos?sort=updated&per_page=8`, {
+    fetch(`https://api.github.com/users/${encodeURIComponent(handle)}/repos?sort=updated&per_page=30&type=owner`, {
       headers: { Accept: "application/vnd.github+json" },
     }),
   ]);
   if (!userRes.ok) throw new Error(`GitHub user "${handle}" not found (${userRes.status}).`);
   const ghUser = (await userRes.json()) as Record<string, any>;
-  const repos = reposRes.ok ? ((await reposRes.json()) as Array<Record<string, any>>) : [];
+  const rawRepos = reposRes.ok ? ((await reposRes.json()) as Array<Record<string, any>>) : [];
+  const repos = rawRepos.filter((repo) => !repo.fork);
+  const totalStars = repos.reduce((sum, r) => sum + Number(r.stargazers_count ?? 0), 0);
+  const profileUrl = String(ghUser.html_url ?? `https://github.com/${handle}`);
 
   const { data: acc, error: accErr } = await client
     .from("connected_accounts")
@@ -434,8 +466,13 @@ async function syncPublicGitHub(client: SupabaseClient, userId: string, username
         username_or_url: ghUser.login ?? handle,
         auth_mode: "public_handle",
         status: "connected",
-        scopes: ["public_profile"],
-        metadata: { profileUrl: ghUser.html_url ?? `https://github.com/${handle}`, publicRepos: ghUser.public_repos ?? repos.length },
+        scopes: ["public_api"],
+        metadata: {
+          profileUrl,
+          publicRepos: ghUser.public_repos ?? repos.length,
+          followers: ghUser.followers ?? 0,
+          totalStars,
+        },
         last_synced_at: new Date().toISOString(),
         last_error: null,
       },
@@ -445,44 +482,94 @@ async function syncPublicGitHub(client: SupabaseClient, userId: string, username
     .single();
   if (accErr || !acc) throw new Error(accErr?.message || "Could not store GitHub connection.");
 
+  if (typeof ghUser.bio === "string" && ghUser.bio.trim()) {
+    const { data: existingProf } = await client.from("profiles").select("headline").eq("id", userId).maybeSingle();
+    if (existingProf && !existingProf.headline) {
+      await client.from("profiles").update({ headline: ghUser.bio.trim().slice(0, 160) }).eq("id", userId);
+    }
+  }
+
   await client.from("coding_stats").upsert(
     {
       user_id: userId,
       provider: "github",
       handle: ghUser.login ?? handle,
-      metrics: { publicRepos: ghUser.public_repos ?? repos.length, followers: ghUser.followers ?? 0 },
+      metrics: {
+        publicRepos: ghUser.public_repos ?? repos.length,
+        followers: ghUser.followers ?? 0,
+        totalStars,
+      },
       fetched_at: new Date().toISOString(),
     },
     { onConflict: "user_id,provider" },
   );
 
-  for (const r of repos.filter((repo) => !repo.fork).slice(0, 5)) {
-    const langs = r.language ? [String(r.language)] : [];
+  const skillCounts = new Map<string, number>();
+  for (const r of repos) {
+    if (r.language) {
+      const lang = String(r.language);
+      skillCounts.set(lang, (skillCounts.get(lang) ?? 0) + 1);
+    }
+    for (const topic of (r.topics as string[] | undefined) ?? []) {
+      if (topic && topic.length <= 32) {
+        skillCounts.set(topic, (skillCounts.get(topic) ?? 0) + 1);
+      }
+    }
+  }
+
+  for (const [skillName, count] of skillCounts.entries()) {
+    const saved = await upsertCanonicalSkill(
+      client,
+      userId,
+      skillName,
+      count >= 3 ? "strong" : "developing",
+      "provider",
+      count,
+    ).catch(() => null);
+    if (saved) {
+      await client
+        .from("evidence_sources")
+        .insert({
+          user_id: userId,
+          entity_type: "skill",
+          entity_id: saved.id,
+          provider: "github",
+          external_record_id: `github:${skillName.toLowerCase()}`,
+          source_url: profileUrl,
+          last_verified_at: new Date().toISOString(),
+          confidence_status: "verified",
+          user_approved: true,
+        })
+        .then(() => undefined, () => undefined);
+    }
+  }
+
+  for (const r of repos.slice(0, 12)) {
+    const stack = Array.from(
+      new Set([r.language, ...((r.topics as string[] | undefined) ?? []).slice(0, 4)].filter(Boolean).map(String)),
+    );
     await client.from("projects").upsert(
       {
         user_id: userId,
         title: String(r.name),
         description: String(r.description || `Public GitHub repository (${r.language || "code"}).`),
-        tech_stack: langs,
+        tech_stack: stack,
         repo_url: String(r.html_url),
-        live_url: r.homepage ? String(r.homepage) : null,
+        live_url: r.homepage && String(r.homepage).startsWith("http") ? String(r.homepage) : null,
         stars: Number(r.stargazers_count ?? 0),
-        external_id: `github:${r.id}`,
+        external_id: `github:repo:${r.id}`,
         provenance: "provider",
         user_approved: true,
       },
       { onConflict: "user_id,external_id" },
     );
-    if (r.language) {
-      await upsertCanonicalSkill(client, userId, String(r.language), "developing", "provider", 1).catch(() => {});
-    }
   }
 
   return mapAccount(acc);
 }
 
 async function syncPublicCodeforces(client: SupabaseClient, userId: string, handleInput: string) {
-  const handle = handleInput.replace(/^https?:\/\/codeforces\.com\/profile\//i, "").replace(/\/.*$/, "").trim();
+  const handle = handleInput.replace(/^https?:\/\/(www\.)?codeforces\.com\/profile\//i, "").replace(/\/.*$/, "").trim();
   if (!handle) throw new Error("Enter your Codeforces handle.");
 
   const [infoRes, statusRes] = await Promise.all([
@@ -499,12 +586,29 @@ async function syncPublicCodeforces(client: SupabaseClient, userId: string, hand
     : { status: "FAILED", result: [] };
 
   const solvedSet = new Set<string>();
+  const skillTagCounts = new Map<string, number>();
   for (const sub of statusJson.result ?? []) {
     if (sub.verdict === "OK" && sub.problem) {
-      solvedSet.add(`${sub.problem.contestId ?? ""}-${sub.problem.index ?? ""}`);
+      const key = `${sub.problem.contestId ?? ""}-${sub.problem.index ?? ""}`;
+      if (!solvedSet.has(key)) {
+        solvedSet.add(key);
+        for (const tag of (sub.problem.tags as string[] | undefined) ?? []) {
+          const canonical = mapTagToCanonicalSkill(tag);
+          if (canonical) {
+            skillTagCounts.set(canonical, (skillTagCounts.get(canonical) ?? 0) + 1);
+          }
+        }
+      }
     }
   }
+  if (solvedSet.size > 0 && !skillTagCounts.has("Algorithms")) {
+    skillTagCounts.set("Algorithms", solvedSet.size);
+  }
+  if (solvedSet.size > 0 && !skillTagCounts.has("Data Structures")) {
+    skillTagCounts.set("Data Structures", solvedSet.size);
+  }
 
+  const profileUrl = `https://codeforces.com/profile/${handle}`;
   const { data: acc, error } = await client
     .from("connected_accounts")
     .upsert(
@@ -515,7 +619,7 @@ async function syncPublicCodeforces(client: SupabaseClient, userId: string, hand
         auth_mode: "public_handle",
         status: "connected",
         scopes: ["public_api"],
-        metadata: { profileUrl: `https://codeforces.com/profile/${handle}`, rating: cfUser.rating ?? 0 },
+        metadata: { profileUrl, rating: cfUser.rating ?? 0, solvedProblems: solvedSet.size },
         last_synced_at: new Date().toISOString(),
         last_error: null,
       },
@@ -541,7 +645,55 @@ async function syncPublicCodeforces(client: SupabaseClient, userId: string, hand
     { onConflict: "user_id,provider" },
   );
 
+  for (const [skillName, count] of skillTagCounts.entries()) {
+    await upsertCanonicalSkill(
+      client,
+      userId,
+      skillName,
+      count >= 15 ? "strong" : "developing",
+      "provider",
+      count,
+    ).catch(() => {});
+  }
+
   return mapAccount(acc);
+}
+
+async function syncAllLiveInSupabase(
+  client: SupabaseClient,
+  userId: string,
+  onlyIfStaleMinutes?: number,
+): Promise<{ syncedProviders: string[]; accounts: ReturnType<typeof mapAccount>[] }> {
+  const { data } = await client.from("connected_accounts").select("*").eq("user_id", userId);
+  const existing = data ?? [];
+  const staleMs = (onlyIfStaleMinutes ?? 0) * 60 * 1000;
+  const nowMs = Date.now();
+  const syncedProviders: string[] = [];
+
+  for (const acc of existing) {
+    if (acc.status === "disconnected") continue;
+    if (acc.provider !== "github" && acc.provider !== "codeforces") continue;
+    if (!acc.username_or_url) continue;
+    if (staleMs > 0 && acc.last_synced_at) {
+      const ageMs = nowMs - new Date(acc.last_synced_at).getTime();
+      if (Number.isFinite(ageMs) && ageMs < staleMs) continue;
+    }
+
+    try {
+      if (acc.provider === "github") {
+        await syncPublicGitHub(client, userId, String(acc.username_or_url));
+        syncedProviders.push("github");
+      } else if (acc.provider === "codeforces") {
+        await syncPublicCodeforces(client, userId, String(acc.username_or_url));
+        syncedProviders.push("codeforces");
+      }
+    } catch {
+      // Continue syncing remaining providers if one transient request fails
+    }
+  }
+
+  const { data: refreshed } = await client.from("connected_accounts").select("*").eq("user_id", userId);
+  return { syncedProviders, accounts: (refreshed ?? []).map(mapAccount) };
 }
 
 export async function handleSupabaseCloudFallback<T>(
@@ -755,24 +907,33 @@ export async function handleSupabaseCloudFallback<T>(
     return { integrations } as T;
   }
 
+  if (pathname === "/integrations/sync-all" && method === "POST") {
+    const staleMin = typeof body.onlyIfStaleMinutes === "number" ? body.onlyIfStaleMinutes : undefined;
+    const synced = await syncAllLiveInSupabase(client, userId, staleMin);
+    await fetchUnifiedBundle(client, userId, email);
+    return synced as T;
+  }
+
   const connectMatch = pathname.match(/^\/integrations\/([^/]+)\/connect$/);
   if (connectMatch && method === "POST") {
     const provider = connectMatch[1]!;
     if (provider === "github") {
       if (!body.handleOrUrl) {
-        throw new Error("Enter your public GitHub username above to sync directly, or connect your API server for GitHub OAuth.");
+        throw new Error("Enter your GitHub username above to fetch repos & skills directly.");
       }
       const account = await syncPublicGitHub(client, userId, String(body.handleOrUrl));
+      await fetchUnifiedBundle(client, userId, email);
       return { requiresRedirect: false, authorizationUrl: null, account, syncJob: null } as T;
     }
     if (provider === "codeforces") {
       const account = await syncPublicCodeforces(client, userId, String(body.handleOrUrl || ""));
+      await fetchUnifiedBundle(client, userId, email);
       return { requiresRedirect: false, authorizationUrl: null, account, syncJob: null } as T;
     }
 
-    const urlStr = String(body.handleOrUrl || "").trim();
+    const urlStr = normalizeProviderUrl(provider, String(body.handleOrUrl || ""));
     if (!urlStr || !/^https?:\/\/.+/i.test(urlStr)) {
-      throw new Error(`Enter a valid ${provider} profile URL (https://...).`);
+      throw new Error(`Enter a valid ${provider} handle or profile URL (https://...).`);
     }
     const manualStats = (body.manualStats as Record<string, unknown> | undefined) ?? {};
     const hasStats = Object.keys(manualStats).length > 0;
@@ -799,16 +960,36 @@ export async function handleSupabaseCloudFallback<T>(
     if (error || !acc) throw new Error(error?.message || "Could not save integration.");
 
     if (hasStats) {
+      const solvedCount = typeof manualStats.solvedCount === "number" ? manualStats.solvedCount : 0;
       await client.from("coding_stats").upsert(
         {
           user_id: userId,
           provider,
           handle: urlStr,
-          metrics: manualStats,
+          metrics: { ...manualStats, solvedProblems: solvedCount },
           fetched_at: new Date().toISOString(),
         },
         { onConflict: "user_id,provider" },
       );
+      if (solvedCount > 0) {
+        await upsertCanonicalSkill(
+          client,
+          userId,
+          "Data Structures",
+          solvedCount >= 100 ? "strong" : "developing",
+          "user",
+          Math.max(1, Math.floor(solvedCount / 50)),
+        ).catch(() => {});
+        await upsertCanonicalSkill(
+          client,
+          userId,
+          "Algorithms",
+          solvedCount >= 100 ? "strong" : "developing",
+          "user",
+          Math.max(1, Math.floor(solvedCount / 50)),
+        ).catch(() => {});
+      }
+      await fetchUnifiedBundle(client, userId, email);
     }
 
     return { requiresRedirect: false, authorizationUrl: null, account: mapAccount(acc), syncJob: null } as T;
@@ -894,9 +1075,16 @@ export async function handleSupabaseCloudFallback<T>(
     return { resumes: mapped } as T;
   }
 
-  if (pathname === "/resumes/generate" && method === "POST") {
+  if ((pathname === "/resumes/generate" || pathname === "/resumes/sync-and-build") && method === "POST") {
+    let syncedProviders: string[] = [];
+    if (pathname === "/resumes/sync-and-build") {
+      const syncResult = await syncAllLiveInSupabase(client, userId);
+      syncedProviders = syncResult.syncedProviders;
+    }
+
     const bundle = await fetchUnifiedBundle(client, userId, email);
-    const targetRole = String(body.targetRole || bundle.scoringInput.targetRole);
+    const existingResume = bundle.resumes[0];
+    const targetRole = String(body.targetRole || existingResume?.target_role || bundle.scoringInput.targetRole);
     const links: Array<{ label: string; url: string }> = [];
     for (const acc of bundle.connectedAccounts) {
       if (acc.status !== "connected") continue;
@@ -912,6 +1100,26 @@ export async function handleSupabaseCloudFallback<T>(
       `${targetRole} focused on building reliable software${
         topSkills.length > 0 ? ` with ${topSkills.slice(0, 4).join(", ")}` : ""
       }${bundle.projects.length > 0 ? `, backed by ${bundle.projects.length} documented project(s)` : ""}.`;
+
+    const statAchievements = bundle.codingStats
+      .map((stat) => {
+        const m = stat.metrics as Record<string, unknown>;
+        const parts: string[] = [];
+        if (typeof m.rating === "number" && m.rating > 0) parts.push(`Rating ${m.rating}`);
+        if (typeof m.solvedProblems === "number" && m.solvedProblems > 0) parts.push(`${m.solvedProblems} solved`);
+        if (typeof m.publicRepos === "number" && m.publicRepos > 0) parts.push(`${m.publicRepos} public repos`);
+        if (typeof m.totalStars === "number" && m.totalStars > 0) parts.push(`${m.totalStars} stars`);
+        if (parts.length === 0) return null;
+        return {
+          id: `stat:${stat.id}`,
+          title: `${stat.provider.toUpperCase()} Profile (${stat.handle})`,
+          issuerOrEvent: parts.join(" · "),
+          type: "achievement" as const,
+          awardedAt: null,
+          credentialUrl: null,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
     const content: ResumeContent = {
       header: {
@@ -944,8 +1152,45 @@ export async function handleSupabaseCloudFallback<T>(
       })),
       skills: bundle.skills.map((s) => ({ name: s.name, level: s.level, provenance: s.provenance })),
       education: bundle.education,
-      achievements: bundle.achievements,
+      achievements: [...bundle.achievements, ...statAchievements],
     };
+
+    if (pathname === "/resumes/sync-and-build" && existingResume) {
+      const nextNum =
+        (bundle.versions
+          .filter((v: Record<string, any>) => v.resume_id === existingResume.id)
+          .reduce((max: number, v: Record<string, any>) => Math.max(max, Number(v.version_number ?? 0)), 0)) + 1;
+      const { data: version, error: vErr } = await client
+        .from("resume_versions")
+        .insert({
+          resume_id: existingResume.id,
+          user_id: userId,
+          version_number: nextNum,
+          target_role: targetRole,
+          change_summary:
+            syncedProviders.length > 0
+              ? `One-click sync (${syncedProviders.join(", ")}) & rebuild`
+              : "One-click rebuild from latest profile",
+          approval_state: "approved",
+          content,
+        })
+        .select("*")
+        .single();
+      if (vErr || !version) throw new Error(vErr?.message || "Could not update resume version.");
+      await client.from("resumes").update({ active_version_id: version.id }).eq("id", existingResume.id);
+      return {
+        resume: { id: existingResume.id, title: existingResume.title, targetRole, activeVersionId: version.id },
+        version: {
+          id: version.id,
+          versionNumber: version.version_number,
+          targetRole: version.target_role,
+          changeSummary: version.change_summary,
+          approvalState: version.approval_state,
+          content: version.content,
+        },
+        syncedProviders,
+      } as T;
+    }
 
     const { data: resume, error: rErr } = await client
       .from("resumes")
@@ -966,8 +1211,8 @@ export async function handleSupabaseCloudFallback<T>(
         user_id: userId,
         version_number: 1,
         target_role: targetRole,
-        change_summary: "Initial generated resume",
-        approval_state: "draft",
+        change_summary: "Generated from verified weResume profile",
+        approval_state: "approved",
         content,
       })
       .select("*")
@@ -985,6 +1230,7 @@ export async function handleSupabaseCloudFallback<T>(
         approvalState: version.approval_state,
         content: version.content,
       },
+      syncedProviders,
     } as T;
   }
 

@@ -5,7 +5,7 @@ import { getConnector, listPlatformDescriptors } from "../../connectors/registry
 import { getStore } from "../../db/index.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError, validateBody } from "../../middleware/validate.js";
-import { enqueueSyncJob } from "../../services/syncService.js";
+import { enqueueSyncJob, syncAllConnectedAccounts } from "../../services/syncService.js";
 
 import { completeLinkedInAuthWithSavedState, isAllowedRedirectUri } from "./auth.js";
 
@@ -156,6 +156,18 @@ router.post("/:provider/connect", validateBody(connectPlatformSchema), async (re
       account: updatedAccount,
       syncJob,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/sync-all", async (req, res, next) => {
+  try {
+    const staleMin =
+      typeof req.body?.onlyIfStaleMinutes === "number" ? req.body.onlyIfStaleMinutes : undefined;
+    const result = await syncAllConnectedAccounts(req.auth!.userId, { onlyIfStaleMinutes: staleMin });
+    const accounts = await getStore().listConnectedAccounts(req.auth!.userId);
+    res.json({ ...result, accounts });
   } catch (err) {
     next(err);
   }

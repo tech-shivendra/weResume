@@ -317,6 +317,23 @@ export async function completeLinkedInAuthWithSavedState(params: {
     userProfile = profile;
   }
 
+  await store.upsertConnectedAccount(userProfile.id, {
+    provider: "linkedin",
+    externalUserId: claims.sub ?? claims.email,
+    usernameOrUrl: claims.email,
+    authMode: "oauth",
+    status: "connected",
+    scopes: ["openid", "profile", "email"],
+    metadata: {
+      name: claims.name ?? null,
+      email: claims.email,
+      avatarUrl: claims.picture ?? null,
+      note: "LinkedIn OpenID connected automatically at sign-in.",
+    },
+    lastSyncedAt: new Date().toISOString(),
+    lastError: null,
+  }).catch(() => {});
+
   if (savedState.redirectTo && isAllowedRedirectUri(savedState.redirectTo)) {
     const target = new URL(savedState.redirectTo);
     target.searchParams.set("token", accessToken);
