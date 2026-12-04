@@ -93,32 +93,30 @@ export default function SignInScreen() {
 
     try {
       let authorizationUrl: string | null = null;
-      let backendNetworkFailure = false;
+      const supabase = getMobileSupabaseClient();
 
-      try {
-        const res = await novaApi.startLinkedInAuth(redirectUrl);
-        authorizationUrl = res.authorizationUrl;
-      } catch (err) {
-        if (isNetworkError(err) || (err instanceof ApiError && err.status === 501)) {
-          backendNetworkFailure = true;
-        } else {
-          throw err;
+      // Prefer Supabase HTTPS LinkedIn OIDC so physical devices work without a localhost callback
+      if (supabase && isSupabaseConfigured()) {
+        const { data, error } = await supabase.auth.signInWithOAuth({
+          provider: "linkedin_oidc",
+          options: {
+            redirectTo: redirectUrl,
+            skipBrowserRedirect: true,
+            scopes: "openid profile email",
+          },
+        });
+        if (!error && data?.url) {
+          authorizationUrl = data.url;
         }
       }
 
-      if (!authorizationUrl && backendNetworkFailure) {
-        const supabase = getMobileSupabaseClient();
-        if (supabase) {
-          const { data, error } = await supabase.auth.signInWithOAuth({
-            provider: "linkedin_oidc",
-            options: {
-              redirectTo: redirectUrl,
-              skipBrowserRedirect: true,
-              scopes: "openid profile email",
-            },
-          });
-          if (!error && data?.url) {
-            authorizationUrl = data.url;
+      if (!authorizationUrl) {
+        try {
+          const res = await novaApi.startLinkedInAuth(redirectUrl);
+          authorizationUrl = res.authorizationUrl;
+        } catch (err) {
+          if (!isNetworkError(err) && !(err instanceof ApiError && err.status === 501)) {
+            throw err;
           }
         }
       }
@@ -126,7 +124,7 @@ export default function SignInScreen() {
       if (!authorizationUrl) {
         throw new ApiError(
           0,
-          `Cannot reach weResume API at ${activeApiUrl}. Configure Server URL below or use Continue with email.`,
+          `LinkedIn sign-in could not start via Supabase or ${activeApiUrl}. Check your connection or try email login.`,
           "NETWORK_UNREACHABLE",
         );
       }
