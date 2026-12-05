@@ -8,6 +8,14 @@ import {
   type ScoringProfileInput,
 } from "@nova/shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  buildResolvedResumeVersionContent,
+  buildUpdatedAiContextSnapshot,
+  createBackendRequiredError,
+  createCapabilityError,
+  lookupStandaloneEndpointCapability,
+  mapSupabaseError,
+} from "./cloudCapabilities";
 import { getMobileSupabaseClient, mapSupabaseProfileRow, resolveAuthedSupabaseContext } from "./supabase";
 
 const DEFAULT_SECTION_ORDER = ["summary", "experience", "projects", "skills", "education", "achievements"];
@@ -903,17 +911,33 @@ export async function handleSupabaseCloudFallback<T>(
 ): Promise<T> {
   const ctx = await resolveAuthedSupabaseContext();
   if (!ctx) {
-    throw new Error("Sign in required to load data.");
+    throw createCapabilityError("Unauthorized", "Sign in required to access your cloud workspace.", {
+      status: 401,
+      code: "UNAUTHORIZED",
+    });
   }
 
   const { client, userId, email } = ctx;
   const method = (options.method ?? "GET").toUpperCase();
   const [pathname = "", queryStr = ""] = rawPath.split("?");
   const query = new URLSearchParams(queryStr);
-  const body =
-    typeof options.body === "string" && options.body
-      ? (JSON.parse(options.body) as Record<string, any>)
-      : {};
+  let body: Record<string, any> = {};
+  if (typeof options.body === "string" && options.body) {
+    try {
+      body = JSON.parse(options.body) as Record<string, any>;
+    } catch {
+      throw createCapabilityError("ValidationError", "Invalid JSON request body.", {
+        status: 400,
+        code: "INVALID_JSON",
+      });
+    }
+  }
+
+  // Enforce explicit BackendRequired taxonomy for privileged/AI/OAuth routes up front.
+  const capabilityEntry = lookupStandaloneEndpointCapability(method, pathname);
+  if (capabilityEntry && capabilityEntry.standaloneCapability === "BackendRequired") {
+    throw createBackendRequiredError(capabilityEntry.endpointLabel, capabilityEntry.reason);
+  }
 
   // /me
   if (pathname === "/me" && method === "GET") {
@@ -1030,6 +1054,20 @@ export async function handleSupabaseCloudFallback<T>(
     return bundle as T;
   }
 
+  if (pathname === "/career-profile" && method === "PATCH") {
+    const summary = body.summary === null ? null : typeof body.summary === "string" ? body.summary.trim().slice(0, 2500) : undefined;
+    if (summary === undefined) {
+      throw createCapabilityError("ValidationError", "Provide a valid summary string or null.", { status: 400 });
+    }
+    const { data, error } = await client
+      .from("career_profiles")
+      .upsert({ user_id: userId, summary }, { onConflict: "user_id" })
+      .select("*")
+      .single();
+    if (error || !data) throw mapSupabaseError(error, "Could not update career summary.");
+    return { careerProfile: data } as T;
+  }
+
   if (pathname === "/career-profile/projects" && method === "POST") {
     const { data, error } = await client
       .from("projects")
@@ -1094,6 +1132,139 @@ export async function handleSupabaseCloudFallback<T>(
   if (pathname === "/career-profile/skills" && method === "POST") {
     const skill = await upsertCanonicalSkill(client, userId, String(body.name), String(body.level || "developing"), "user", 1);
     return { skill } as T;
+  }
+
+  const projectPatchMatch = pathname.match(/^\/career-profile\/projects\/([^/]+)$/);
+  if (projectPatchMatch && method === "PATCH") {
+    const projectId = projectPatchMatch[1]!;
+    const patchPayload: Record<string, unknown> = {};
+    if (typeof body.title === "string") patchPayload.title = body.title.trim();
+    if (typeof body.description === "string") patchPayload.description = body.description.trim();
+    if (Array.isArray(body.techStack)) patchPayload.tech_stack = body.techStack;
+    if (body.repoUrl !== undefined) patchPayload.repo_url = body.repoUrl ?? null;
+    if (body.liveUrl !== undefined) patchPayload.live_url = body.liveUrl ?? null;
+    if (typeof body.stars === "number") patchPayload.stars = body.stars;
+    if (Object.keys(patchPayload).length === 0) {
+      throw createCapabilityError("ValidationError", "No valid project fields provided to update.", { status: 400 });
+    }
+    const { data, error } = await client
+      .from("projects")
+      .update(patchPayload)
+      .eq("id", projectId)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+    if (error || !data) throw mapSupabaseError(error, "Project not found or could not be updated.");
+    return { project: mapProject(data) } as T;
+  }
+
+  if (pathname === "/career-profile/achievements" && method === "POST") {
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    if (!title) {
+      throw createCapabilityError("ValidationError", "Achievement title is required.", { status: 400 });
+    }
+    const { data, error } = await client
+      .from("achievements")
+      .insert({
+        user_id: userId,
+        title,
+        issuer_or_event: typeof body.issuerOrEvent === "string" ? body.issuerOrEvent.trim() : null,
+        type: typeof body.type === "string" ? body.type : "achievement",
+        awarded_at: body.awardedAt ?? null,
+        credential_url: body.credentialUrl ?? null,
+        provenance: "user",
+        user_approved: true,
+      })
+      .select("*")
+      .single();
+    if (error || !data) throw mapSupabaseError(error, "Could not add achievement.");
+    return { achievement: data } as T;
+  }
+
+  const deleteEntityMatch = pathname.match(/^\/career-profile\/(projects|experiences|education|skills|achievements)\/([^/]+)$/);
+  if (deleteEntityMatch && method === "DELETE") {
+    const entity = deleteEntityMatch[1]!;
+    const entityId = deleteEntityMatch[2]!;
+    const tableMap: Record<string, string> = {
+      projects: "projects",
+      experiences: "experiences",
+      education: "education",
+      skills: "user_skills",
+      achievements: "achievements",
+    };
+    const table = tableMap[entity]!;
+    const { data: deletedRows, error } = await client
+      .from(table)
+      .delete()
+      .eq("id", entityId)
+      .eq("user_id", userId)
+      .select("id");
+    if (error) throw mapSupabaseError(error, `Could not delete ${entity.slice(0, -1)}.`);
+    if (!deletedRows || deletedRows.length === 0) {
+      throw createCapabilityError("ValidationError", "Record not found.", { status: 404, code: "NOT_FOUND" });
+    }
+    return { deleted: true } as T;
+  }
+
+  if (pathname === "/career-profile/records" && method === "GET") {
+    const categoryFilter = query.get("category");
+    let q = client.from("career_records").select("*").eq("user_id", userId).order("updated_at", { ascending: false });
+    if (categoryFilter) {
+      q = q.eq("category", categoryFilter);
+    }
+    const { data, error } = await q;
+    if (error) throw mapSupabaseError(error, "Could not load centralized career records.");
+    return {
+      records: (data ?? []).map((r: Record<string, any>) => ({
+        id: r.id,
+        category: r.category,
+        title: r.title,
+        description: r.description,
+        sourcePlatform: r.source_platform,
+        sourceUrl: r.source_url,
+        verificationStatus: r.verification_status,
+        userApproved: r.user_approved,
+        userEdited: r.user_edited,
+        confidence: r.confidence,
+        updatedAt: r.updated_at,
+      })),
+    } as T;
+  }
+
+  const recordPatchMatch = pathname.match(/^\/career-profile\/records\/([^/]+)$/);
+  if (recordPatchMatch && method === "PATCH") {
+    const recordId = recordPatchMatch[1]!;
+    const patchPayload: Record<string, unknown> = { user_edited: true, last_updated_at: new Date().toISOString() };
+    if (typeof body.title === "string" && body.title.trim()) patchPayload.title = body.title.trim().slice(0, 200);
+    if (typeof body.description === "string") patchPayload.description = body.description.trim().slice(0, 3000);
+    if (typeof body.userApproved === "boolean") patchPayload.user_approved = body.userApproved;
+    if (typeof body.verificationStatus === "string") patchPayload.verification_status = body.verificationStatus;
+    const { data, error } = await client
+      .from("career_records")
+      .update(patchPayload)
+      .eq("id", recordId)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+    if (error || !data) throw mapSupabaseError(error, "Career record not found.");
+    return { record: data } as T;
+  }
+
+  if (pathname === "/integrations/accounts" && method === "GET") {
+    const { data, error } = await client.from("connected_accounts").select("*").eq("user_id", userId);
+    if (error) throw mapSupabaseError(error, "Could not load connected accounts.");
+    return { accounts: (data ?? []).map(mapAccount) } as T;
+  }
+
+  if (pathname === "/integrations/sync-jobs" && method === "GET") {
+    const { data, error } = await client
+      .from("sync_jobs")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(25);
+    if (error) throw mapSupabaseError(error, "Could not load sync job history.");
+    return { jobs: data ?? [] } as T;
   }
 
   // /integrations
@@ -1178,6 +1349,119 @@ export async function handleSupabaseCloudFallback<T>(
           },
       indexedNodesCount: bundle.projects.length + bundle.skills.length,
       sources: bundle.connectedAccounts.filter((a) => a.status === "connected").map((a) => a.provider),
+    } as T;
+  }
+
+  if (pathname === "/ai/context" && method === "PATCH") {
+    const hasInterests = Array.isArray(body.careerInterests);
+    const hasGoals = Array.isArray(body.learningGoals);
+    const hasNotes = body.userNotes !== undefined;
+    if (!hasInterests && !hasGoals && !hasNotes) {
+      throw createCapabilityError("ValidationError", "Provide careerInterests, learningGoals, or userNotes.", { status: 400 });
+    }
+    const [{ data: snap }, bundle] = await Promise.all([
+      client.from("career_context_snapshots").select("*").eq("user_id", userId).maybeSingle(),
+      fetchUnifiedBundle(client, userId, email),
+    ]);
+    const nextDoc = buildUpdatedAiContextSnapshot(
+      snap?.context_json as Record<string, any> | undefined,
+      {
+        ...(hasInterests ? { careerInterests: (body.careerInterests as unknown[]).map(String) } : {}),
+        ...(hasGoals ? { learningGoals: (body.learningGoals as unknown[]).map(String) } : {}),
+      },
+      {
+        primarySkills: bundle.skills.filter((s) => s.level === "strong").map((s) => s.name),
+        projects: bundle.projects.map((p) => p.title),
+        developmentAreas: [],
+      },
+    );
+    const { data: updated, error } = await client
+      .from("career_context_snapshots")
+      .upsert(
+        {
+          user_id: userId,
+          context_json: nextDoc,
+          user_notes: hasNotes ? (body.userNotes === null ? null : String(body.userNotes)) : snap?.user_notes ?? null,
+          refreshed_at: nextDoc.updatedAt,
+        },
+        { onConflict: "user_id" },
+      )
+      .select("*")
+      .single();
+    if (error || !updated) throw mapSupabaseError(error, "Could not update AI context.");
+    return {
+      snapshot: {
+        contextJson: updated.context_json,
+        userNotes: updated.user_notes,
+        refreshedAt: updated.refreshed_at,
+      },
+    } as T;
+  }
+
+  if (pathname === "/ai/knowledge" && method === "GET") {
+    const { data: nodes, error } = await client
+      .from("career_knowledge_nodes")
+      .select("id, source_record_id, source_platform, source_type, title, content, metadata, relevance_weight, user_approved, source_updated_at, created_at, updated_at")
+      .eq("user_id", userId)
+      .order("source_updated_at", { ascending: false });
+    if (error) throw mapSupabaseError(error, "Could not load AI knowledge nodes.");
+    return { nodes: nodes ?? [] } as T;
+  }
+
+  const repoPatchMatch = pathname.match(/^\/github\/repositories\/([^/]+)$/);
+  if (repoPatchMatch && method === "PATCH") {
+    const repoId = repoPatchMatch[1]!;
+    const patchPayload: Record<string, unknown> = {};
+    if (typeof body.includedInProfile === "boolean") patchPayload.included_in_profile = body.includedInProfile;
+    if (typeof body.includedInResume === "boolean") patchPayload.included_in_resume = body.includedInResume;
+    if (typeof body.userApproved === "boolean") patchPayload.user_approved = body.userApproved;
+    if (Object.keys(patchPayload).length === 0) {
+      throw createCapabilityError("ValidationError", "Provide at least one repository flag to update.", { status: 400 });
+    }
+    const { data: updated, error } = await client
+      .from("github_repositories")
+      .update(patchPayload)
+      .eq("id", repoId)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+    if (error || !updated) throw mapSupabaseError(error, "GitHub repository not found.");
+    const { data: allRepos } = await client
+      .from("github_repositories")
+      .select("*")
+      .eq("user_id", userId)
+      .order("stars", { ascending: false });
+    const mapped = (allRepos ?? []).map((r: Record<string, any>) => ({
+      id: r.id,
+      externalId: r.external_id,
+      fullName: r.full_name,
+      name: r.name,
+      description: r.description,
+      htmlUrl: r.html_url,
+      homepage: r.homepage,
+      visibility: r.visibility,
+      primaryLanguage: r.primary_language,
+      topics: r.topics ?? [],
+      stars: r.stars ?? 0,
+      userRole: r.user_role ?? "owner",
+      includedInProfile: r.included_in_profile ?? true,
+      includedInResume: r.included_in_resume ?? false,
+      analysisReport: r.analysis_report ?? null,
+    }));
+    return {
+      repository: {
+        id: updated.id,
+        includedInProfile: updated.included_in_profile,
+        includedInResume: updated.included_in_resume,
+        userApproved: updated.user_approved,
+      },
+      dashboard: {
+        totalRepositories: mapped.length,
+        publicRepositories: mapped.filter((r: Record<string, any>) => r.visibility === "public").length,
+        privateRepositories: mapped.filter((r: Record<string, any>) => r.visibility === "private").length,
+        projectsAnalyzed: mapped.filter((r: Record<string, any>) => Boolean(r.analysisReport)).length,
+        technologiesDiscovered: [],
+      },
     } as T;
   }
 
@@ -1509,6 +1793,35 @@ export async function handleSupabaseCloudFallback<T>(
   }
 
   const resumeDetailMatch = pathname.match(/^\/resumes\/([^/]+)$/);
+  if (resumeDetailMatch && method === "PATCH") {
+    const id = resumeDetailMatch[1]!;
+    const patchPayload: Record<string, unknown> = {};
+    if (typeof body.title === "string" && body.title.trim()) patchPayload.title = body.title.trim().slice(0, 120);
+    if (typeof body.targetRole === "string" && body.targetRole.trim()) patchPayload.target_role = body.targetRole.trim().slice(0, 100);
+    if (typeof body.activeVersionId === "string" && body.activeVersionId.trim()) patchPayload.active_version_id = body.activeVersionId.trim();
+    if (Array.isArray(body.sectionOrder)) patchPayload.section_order = body.sectionOrder;
+    if (Object.keys(patchPayload).length === 0) {
+      throw createCapabilityError("ValidationError", "Provide at least one resume metadata field to update.", { status: 400 });
+    }
+    const { data: updated, error } = await client
+      .from("resumes")
+      .update(patchPayload)
+      .eq("id", id)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+    if (error || !updated) throw mapSupabaseError(error, "Resume not found.");
+    return {
+      resume: {
+        id: updated.id,
+        title: updated.title,
+        targetRole: updated.target_role,
+        activeVersionId: updated.active_version_id,
+        sectionOrder: updated.section_order ?? DEFAULT_SECTION_ORDER,
+      },
+    } as T;
+  }
+
   if (resumeDetailMatch && method === "GET") {
     const id = resumeDetailMatch[1]!;
     const [{ data: resume }, { data: versions }, { data: suggestions }] = await Promise.all([
@@ -1564,9 +1877,96 @@ export async function handleSupabaseCloudFallback<T>(
       })
       .select("*")
       .single();
-    if (error || !version) throw new Error(error?.message || "Could not create resume version.");
+    if (error || !version) throw mapSupabaseError(error, "Could not create resume version.");
     await client.from("resumes").update({ active_version_id: version.id }).eq("id", resumeId);
     return { resume, version } as T;
+  }
+
+  const suggestionResolveMatch = pathname.match(/^\/resumes\/([^/]+)\/suggestions\/([^/]+)\/resolve$/);
+  if (suggestionResolveMatch && method === "POST") {
+    const resumeId = suggestionResolveMatch[1]!;
+    const suggestionId = suggestionResolveMatch[2]!;
+    const action = body.action as "accept" | "edit" | "reject";
+    const editedText = typeof body.editedText === "string" ? body.editedText.trim() : undefined;
+    if (!["accept", "edit", "reject"].includes(action)) {
+      throw createCapabilityError("ValidationError", "Invalid suggestion resolution action.", { status: 400 });
+    }
+
+    const { data: suggestion, error: suggErr } = await client
+      .from("resume_suggestions")
+      .select("*")
+      .eq("id", suggestionId)
+      .eq("resume_id", resumeId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (suggErr) throw mapSupabaseError(suggErr, "Could not load resume suggestion.");
+    if (!suggestion) throw createCapabilityError("ValidationError", "Resume suggestion not found.", { status: 404, code: "NOT_FOUND" });
+
+    if (action === "reject") {
+      const { data: updatedSugg, error: updErr } = await client
+        .from("resume_suggestions")
+        .update({ status: "rejected" })
+        .eq("id", suggestionId)
+        .eq("user_id", userId)
+        .select("*")
+        .single();
+      if (updErr || !updatedSugg) throw mapSupabaseError(updErr, "Could not dismiss suggestion.");
+      return { suggestion: updatedSugg, newVersion: null } as T;
+    }
+
+    const [{ data: resume }, { data: versions }] = await Promise.all([
+      client.from("resumes").select("*").eq("id", resumeId).eq("user_id", userId).maybeSingle(),
+      client
+        .from("resume_versions")
+        .select("*")
+        .eq("resume_id", resumeId)
+        .eq("user_id", userId)
+        .order("version_number", { ascending: false }),
+    ]);
+    if (!resume) throw createCapabilityError("ValidationError", "Resume not found.", { status: 404, code: "NOT_FOUND" });
+    const baseVersion = versions?.find((v: Record<string, any>) => v.id === resume.active_version_id) ?? versions?.[0];
+    if (!baseVersion) throw createCapabilityError("ValidationError", "Resume has no base version.", { status: 400 });
+
+    const nextContent = buildResolvedResumeVersionContent(
+      baseVersion.content as Record<string, any>,
+      suggestion as Record<string, any>,
+      editedText,
+    );
+    const nextNum = ((versions?.[0]?.version_number as number | undefined) ?? 0) + 1;
+    const { data: newVersion, error: verErr } = await client
+      .from("resume_versions")
+      .insert({
+        resume_id: resumeId,
+        user_id: userId,
+        version_number: nextNum,
+        target_role: resume.target_role,
+        change_summary: `Approved suggestion: ${suggestion.title}`,
+        approval_state: "approved",
+        content: nextContent,
+      })
+      .select("*")
+      .single();
+    if (verErr || !newVersion) throw mapSupabaseError(verErr, "Could not save approved resume version.");
+
+    const { error: resUpdErr } = await client
+      .from("resumes")
+      .update({ active_version_id: newVersion.id })
+      .eq("id", resumeId)
+      .eq("user_id", userId);
+    if (resUpdErr) throw mapSupabaseError(resUpdErr, "Could not activate new resume version.");
+
+    // Never mark suggestion resolved until version persistence succeeds.
+    const finalStatus = action === "edit" ? "edited" : "accepted";
+    const { data: updatedSugg, error: markErr } = await client
+      .from("resume_suggestions")
+      .update({ status: finalStatus })
+      .eq("id", suggestionId)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+    if (markErr || !updatedSugg) throw mapSupabaseError(markErr, "Version saved, but suggestion status update failed.");
+
+    return { suggestion: updatedSugg, newVersion } as T;
   }
 
   // /ats
@@ -1941,6 +2341,56 @@ export async function handleSupabaseCloudFallback<T>(
     return { saved: method === "POST", jobId: targetJobId } as T;
   }
 
+  const jobDetailMatch = pathname.match(/^\/jobs\/([^/]+)$/);
+  if (jobDetailMatch && method === "GET") {
+    const rawId = decodeURIComponent(jobDetailMatch[1]!);
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let foundJob: Record<string, any> | null = null;
+
+    if (uuidRe.test(rawId)) {
+      const { data: row, error } = await client
+        .from("job_listings")
+        .select("*")
+        .eq("id", rawId)
+        .neq("source_type", "dev_sample")
+        .or(`user_id.is.null,user_id.eq.${userId}`)
+        .maybeSingle();
+      if (error) throw mapSupabaseError(error, "Could not load job listing.");
+      if (row) {
+        foundJob = {
+          id: String(row.id),
+          userId: row.user_id ?? null,
+          sourceType: row.source_type,
+          source: row.source_provider ?? (row.source_type === "user_submitted" ? "user_submitted" : "remotive"),
+          title: String(row.title),
+          company: String(row.company),
+          location: String(row.location),
+          workMode: row.work_mode,
+          employmentType: row.employment_type,
+          requiredSkills: row.required_skills ?? [],
+          description: String(row.description),
+          applyUrl: row.apply_url ?? null,
+          createdAt: String(row.created_at),
+        };
+      }
+    } else {
+      if (publicLiveJobsCache.jobs.length === 0) {
+        await fetchPublicLiveJobsFallback(false);
+      }
+      foundJob = publicLiveJobsCache.jobs.find((j) => j.id === rawId) ?? null;
+    }
+
+    if (!foundJob) {
+      throw createCapabilityError("ValidationError", "Job listing not found.", { status: 404, code: "NOT_FOUND" });
+    }
+    return {
+      job: foundJob,
+      sourceStatus: "cached_job_record",
+      urlValidated: false,
+      validationNotice: "Cached job details. Live employer URL check requires the deployed backend service.",
+    } as T;
+  }
+
   // /ai
   if (pathname === "/ai/conversations" && method === "GET") {
     const { data } = await client
@@ -2006,12 +2456,12 @@ export async function handleSupabaseCloudFallback<T>(
     if (qLower.includes("resume")) {
       reply =
         bundle.resumes.length === 0
-          ? `Verified status: You haven't generated a weResume resume yet, with ${bundle.projects.length} project(s) and ${bundle.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume in the Resume tab, then add measurable outcomes.`
-          : `Verified facts: You have ${bundle.resumes.length} resume(s) targeting ${bundle.scoringInput.targetRole}, with ${bundle.projects.length} project(s) and ${bundle.experiences.length} experience entry(s).\n\nSuggestion: Highlight impact metrics and verify ${missing.slice(0, 2).join(" and ") || "project links"} with repository evidence.`;
+          ? `[Offline Profile Summary — not Gemini AI]\n\nVerified status: You haven't generated a weResume resume yet, with ${bundle.projects.length} project(s) and ${bundle.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume in the Resume tab, then add measurable outcomes.`
+          : `[Offline Profile Summary — not Gemini AI]\n\nVerified facts: You have ${bundle.resumes.length} resume(s) targeting ${bundle.scoringInput.targetRole}, with ${bundle.projects.length} project(s) and ${bundle.experiences.length} experience entry(s).\n\nSuggestion: Highlight impact metrics and verify ${missing.slice(0, 2).join(" and ") || "project links"} with repository evidence.`;
     } else if (qLower.includes("roadmap") || qLower.includes("30-day") || qLower.includes("plan")) {
-      reply = `For ${bundle.scoringInput.targetRole}, your current readiness score is ${bundle.readiness.totalScore}/100.\n\nSuggested focus:\n1. Close evidence gaps: ${missing.slice(0, 3).join(", ") || "add deeper benchmarks"}.\n2. Ship one project with automated tests and a live URL.\n3. Run an ATS check from the Resume tab.`;
+      reply = `[Offline Profile Summary — not Gemini AI]\n\nFor ${bundle.scoringInput.targetRole}, your current readiness score is ${bundle.readiness.totalScore}/100.\n\nSuggested focus:\n1. Close evidence gaps: ${missing.slice(0, 3).join(", ") || "add deeper benchmarks"}.\n2. Ship one project with automated tests and a live URL.\n3. Run an ATS check from the Resume tab.`;
     } else {
-      reply = `Based on your weResume profile for ${bundle.scoringInput.targetRole} (readiness ${bundle.readiness.totalScore}/100):\n• Verified strengths: ${strong.length > 0 ? strong.join(", ") : "no strong verified skills yet"}.\n• Evidence gaps: ${missing.length > 0 ? missing.slice(0, 4).join(", ") : "none across core benchmarks"}.\n• Connected sources: ${bundle.connectedAccounts.filter((a) => a.status === "connected").map((a) => a.provider).join(", ") || "none connected yet"}.\n\nConnect your API Server in Profile settings for live Gemini 2.5 Flash reasoning.`;
+      reply = `[Offline Profile Summary — not Gemini AI]\n\nBased on your weResume profile for ${bundle.scoringInput.targetRole} (readiness ${bundle.readiness.totalScore}/100):\n• Verified strengths: ${strong.length > 0 ? strong.join(", ") : "no strong verified skills yet"}.\n• Evidence gaps: ${missing.length > 0 ? missing.slice(0, 4).join(", ") : "none across core benchmarks"}.\n• Connected sources: ${bundle.connectedAccounts.filter((a) => a.status === "connected").map((a) => a.provider).join(", ") || "none connected yet"}.\n\nDeploy or connect the weResume backend API for live Gemini 2.5 Flash reasoning.`;
     }
 
     const evidenceRefs = [
@@ -2038,7 +2488,8 @@ export async function handleSupabaseCloudFallback<T>(
         content: assistantMsg.content,
         evidenceRefs: assistantMsg.evidence_refs ?? [],
       },
-      disclaimer: "AI responses are career guidance grounded in your profile, not a hiring guarantee.",
+      isDeterministicFallback: true,
+      disclaimer: "Offline profile-based summary (not generated by Gemini). Responses are career guidance, not a hiring guarantee.",
     } as T;
   }
 
@@ -2132,11 +2583,119 @@ export async function handleSupabaseCloudFallback<T>(
     } as T;
   }
 
+  const importJobDetailMatch = pathname.match(/^\/profile-imports\/jobs\/([^/]+)$/);
+  if (importJobDetailMatch && method === "GET") {
+    const jobId = importJobDetailMatch[1]!;
+    const [{ data: job, error: jobErr }, { data: recs, error: recErr }] = await Promise.all([
+      client.from("profile_import_jobs").select("*").eq("id", jobId).eq("user_id", userId).maybeSingle(),
+      client
+        .from("profile_import_records")
+        .select("*")
+        .eq("job_id", jobId)
+        .eq("user_id", userId)
+        .order("created_at", { ascending: true }),
+    ]);
+    if (jobErr) throw mapSupabaseError(jobErr, "Could not load import job.");
+    if (recErr) throw mapSupabaseError(recErr, "Could not load extracted records.");
+    if (!job) throw createCapabilityError("ValidationError", "Profile import job not found.", { status: 404, code: "NOT_FOUND" });
+    return {
+      job: {
+        id: job.id,
+        source: job.source,
+        status: job.status,
+        fileName: job.file_name,
+        missingCategories: job.missing_categories ?? [],
+        warnings: job.warnings ?? [],
+        errorMessage: job.error_message,
+        completedAt: job.completed_at,
+        createdAt: job.created_at,
+      },
+      records: (recs ?? []).map((r: Record<string, any>) => ({
+        id: r.id,
+        jobId: r.job_id,
+        category: r.category,
+        originalValue: r.original_value,
+        normalizedValue: r.normalized_value,
+        source: r.source,
+        confidenceScore: Number(r.confidence_score ?? 0.75),
+        reviewStatus: r.review_status,
+        isDuplicate: Boolean(r.is_duplicate),
+        duplicateOf: r.duplicate_of,
+        duplicateReason: r.duplicate_reason,
+        warnings: r.warnings ?? [],
+      })),
+    } as T;
+  }
+
+  if (importJobDetailMatch && method === "DELETE") {
+    const jobId = importJobDetailMatch[1]!;
+    const { data: deleted, error } = await client
+      .from("profile_import_jobs")
+      .delete()
+      .eq("id", jobId)
+      .eq("user_id", userId)
+      .select("id");
+    if (error) throw mapSupabaseError(error, "Could not delete profile import job.");
+    if (!deleted || deleted.length === 0) {
+      throw createCapabilityError("ValidationError", "Profile import job not found.", { status: 404, code: "NOT_FOUND" });
+    }
+    return { deleted: true, jobId } as T;
+  }
+
+  const importRecordPatchMatch = pathname.match(/^\/profile-imports\/(?:jobs\/([^/]+)\/)?records\/([^/]+)$/);
+  if (importRecordPatchMatch && method === "PATCH") {
+    const jobId = importRecordPatchMatch[1];
+    const recordId = importRecordPatchMatch[2]!;
+    const validStatuses = new Set(["pending_review", "accepted", "edited", "rejected"]);
+    const patchPayload: Record<string, unknown> = {};
+    if (body.reviewStatus !== undefined) {
+      if (!validStatuses.has(String(body.reviewStatus))) {
+        throw createCapabilityError("ValidationError", "Invalid reviewStatus value.", { status: 400 });
+      }
+      patchPayload.review_status = body.reviewStatus;
+    }
+    if (body.normalizedValue !== undefined) {
+      if (!body.normalizedValue || typeof body.normalizedValue !== "object") {
+        throw createCapabilityError("ValidationError", "normalizedValue must be an object.", { status: 400 });
+      }
+      patchPayload.normalized_value = body.normalizedValue;
+    }
+    if (Object.keys(patchPayload).length === 0) {
+      throw createCapabilityError("ValidationError", "Provide reviewStatus or normalizedValue to update.", { status: 400 });
+    }
+    let queryBuilder = client
+      .from("profile_import_records")
+      .update(patchPayload)
+      .eq("id", recordId)
+      .eq("user_id", userId);
+    if (jobId) {
+      queryBuilder = queryBuilder.eq("job_id", jobId);
+    }
+    const { data: updated, error } = await queryBuilder.select("*").single();
+    if (error || !updated) throw mapSupabaseError(error, "Extracted import record not found.");
+    return {
+      record: {
+        id: updated.id,
+        jobId: updated.job_id,
+        category: updated.category,
+        originalValue: updated.original_value,
+        normalizedValue: updated.normalized_value,
+        source: updated.source,
+        confidenceScore: Number(updated.confidence_score ?? 0.75),
+        reviewStatus: updated.review_status,
+        isDuplicate: Boolean(updated.is_duplicate),
+        duplicateOf: updated.duplicate_of,
+        duplicateReason: updated.duplicate_reason,
+        warnings: updated.warnings ?? [],
+      },
+    } as T;
+  }
+
   // /privacy/export
   if (pathname === "/privacy/export" && method === "GET") {
     const bundle = await fetchUnifiedBundle(client, userId, email);
     return { exportedAt: new Date().toISOString(), ...bundle } as T;
   }
 
-  throw new Error(`Server unavailable — live synchronization requires a reachable weResume backend service.`);
+  throw createBackendRequiredError(`${method} ${pathname}`, "requires a reachable weResume HTTPS backend server");
 }

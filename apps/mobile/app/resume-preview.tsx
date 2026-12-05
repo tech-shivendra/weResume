@@ -109,9 +109,9 @@ export default function ResumePreviewScreen() {
       const html = buildPrintableHtml(activeVersion.content);
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export weResume PDF" });
+        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export on-device weResume PDF" });
       } else {
-        Alert.alert("PDF Ready", `Saved resume PDF to ${uri}`);
+        Alert.alert("On-device PDF Ready", `Saved device resume PDF to ${uri}`);
       }
     } catch {
       Alert.alert("Export failed", "Could not generate PDF on this device.");
@@ -171,7 +171,7 @@ export default function ResumePreviewScreen() {
       <View style={styles.headerRow}>
         <Text style={styles.pageTitle}>Resume preview</Text>
         <Pressable onPress={handleExportPdf} disabled={exporting}>
-          <Text style={styles.pdfBtn}>{exporting ? "Exporting…" : "PDF  ↗"}</Text>
+          <Text style={styles.pdfBtn}>{exporting ? "Exporting…" : "PDF (Device) ↗"}</Text>
         </Pressable>
       </View>
 

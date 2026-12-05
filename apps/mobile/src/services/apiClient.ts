@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
+import { CloudBackendError, type ApiCapabilityStatus } from "../lib/cloudCapabilities";
 import { getMobileSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 import { handleSupabaseCloudFallback } from "../lib/supabaseCloudBackend";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
@@ -107,11 +108,25 @@ export function formatConnectivityError(err: unknown): {
 export class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(status: number, message: string, code?: string) {
+  capability?: ApiCapabilityStatus;
+  constructor(status: number, message: string, code?: string, capability?: ApiCapabilityStatus) {
     super(message);
     this.status = status;
     this.code = code;
+    this.capability = capability;
   }
+}
+
+function toApiError(err: unknown, defaultStatus: number, defaultMessage: string): ApiError {
+  if (err instanceof ApiError) return err;
+  if (err instanceof CloudBackendError) {
+    return new ApiError(err.status, err.message, err.code, err.capability);
+  }
+  return new ApiError(
+    defaultStatus,
+    err instanceof Error ? err.message : defaultMessage,
+    defaultStatus === 503 ? "SERVICE_UNAVAILABLE" : undefined,
+  );
 }
 
 export function isNetworkError(err: unknown): boolean {
@@ -134,9 +149,7 @@ export async function apiRequest<T>(
     try {
       return await handleSupabaseCloudFallback<T>(path, options);
     } catch (fbErr) {
-      throw fbErr instanceof ApiError
-        ? fbErr
-        : new ApiError(503, fbErr instanceof Error ? fbErr.message : "Cloud sync error.");
+      throw toApiError(fbErr, 503, "Cloud sync error.");
     }
   }
 
@@ -178,9 +191,7 @@ export async function apiRequest<T>(
       try {
         return await handleSupabaseCloudFallback<T>(path, options);
       } catch (fbErr) {
-        throw fbErr instanceof ApiError
-          ? fbErr
-          : new ApiError(400, fbErr instanceof Error ? fbErr.message : "Cloud sync error.");
+        throw toApiError(fbErr, 503, "Cloud sync error.");
       }
     }
     const reason = err instanceof Error && err.name === "AbortError" ? "timed out" : "unreachable";
@@ -403,6 +414,58 @@ export const novaApi = {
   getCentralizedRecords: (category?: string) =>
     apiRequest<{ records: Array<Record<string, any>> }>(
       `/career-profile/records${category ? `?category=${encodeURIComponent(category)}` : ""}`,
+    ),
+
+  updateCareerProfileSummary: (summary: string | null) =>
+    apiRequest<{ careerProfile: Record<string, any> }>("/career-profile", {
+      method: "PATCH",
+      body: JSON.stringify({ summary }),
+    }),
+
+  updateProject: (id: string, body: Record<string, unknown>) =>
+    apiRequest<{ project: Record<string, any> }>(`/career-profile/projects/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  deleteCareerEntity: (
+    entity: "projects" | "experiences" | "education" | "skills" | "achievements",
+    id: string,
+  ) =>
+    apiRequest<{ deleted: boolean }>(`/career-profile/${entity}/${id}`, { method: "DELETE" }),
+
+  addAchievement: (body: Record<string, unknown>) =>
+    apiRequest<{ achievement: Record<string, any> }>("/career-profile/achievements", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  updateCareerRecord: (id: string, body: Record<string, unknown>) =>
+    apiRequest<{ record: Record<string, any> }>(`/career-profile/records/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  getAiKnowledge: () => apiRequest<{ nodes: Array<Record<string, any>> }>("/ai/knowledge"),
+
+  getConnectedAccounts: () => apiRequest<{ accounts: Array<Record<string, any>> }>("/integrations/accounts"),
+
+  getSyncJobs: () => apiRequest<{ jobs: Array<Record<string, any>> }>("/integrations/sync-jobs"),
+
+  updateResumeMetadata: (id: string, body: Record<string, unknown>) =>
+    apiRequest<{ resume: Record<string, any> }>(`/resumes/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  getJobDetail: (jobId: string) =>
+    apiRequest<{ job: Record<string, any>; sourceStatus?: string; urlValidated?: boolean }>(
+      `/jobs/${encodeURIComponent(jobId)}`,
+    ),
+
+  validateJobUrl: (jobId: string) =>
+    apiRequest<{ jobId: string; available: boolean; statusCode: number | null; checkedAt: string; reason: string | null }>(
+      `/jobs/${encodeURIComponent(jobId)}/validate`,
     ),
 
   connectIntegration: (provider: string, body: Record<string, unknown>) =>
