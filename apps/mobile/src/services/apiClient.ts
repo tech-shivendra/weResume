@@ -18,6 +18,13 @@ export function normalizeApiBaseUrl(rawUrl: string): string {
   return `${trimmed}/api/v1`;
 }
 
+export const REMOTE_COLD_START_TIMEOUT_MS = 75_000;
+
+export function resolveApiTimeoutMs(url: string, localTimeoutMs: number, overrideTimeoutMs?: number): number {
+  if (overrideTimeoutMs !== undefined) return overrideTimeoutMs;
+  return isLocalhostOrPrivateUrl(url) ? localTimeoutMs : REMOTE_COLD_START_TIMEOUT_MS;
+}
+
 export function isLocalhostOrPrivateUrl(url: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(
     url.trim(),
@@ -172,7 +179,7 @@ export async function apiRequest<T>(
   }
 
   const controller = new AbortController();
-  const effectiveTimeout = options.timeoutMs ?? (isHttpLocal ? 2500 : 12000);
+  const effectiveTimeout = resolveApiTimeoutMs(baseUrl, 2500, options.timeoutMs);
   const timeout = setTimeout(() => controller.abort(), effectiveTimeout);
 
   let res: Response;
@@ -268,14 +275,15 @@ export async function apiRequest<T>(
 }
 
 export const novaApi = {
-  checkHealth: async (overrideUrl?: string) => {
+  checkHealth: async (overrideUrl?: string, options?: { timeoutMs?: number }) => {
     resetApiAvailabilityCache();
     const target = overrideUrl ? normalizeApiBaseUrl(overrideUrl) : getApiBaseUrl();
     if (!target) {
       throw new ApiError(503, "Backend API URL is not configured.", "BACKEND_UNCONFIGURED");
     }
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
+    const timeoutMs = resolveApiTimeoutMs(target, 5000, options?.timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const rootHealthUrl = `${target.replace(/\/api\/v1$/, "")}/api/health`;
       let r = await fetch(rootHealthUrl, { headers: { Accept: "application/json" }, signal: controller.signal });

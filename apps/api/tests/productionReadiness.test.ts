@@ -3,7 +3,7 @@ import path from "node:path";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
-import { env } from "../src/config/env.js";
+import { env, resolveRuntimeFlags } from "../src/config/env.js";
 import { setStoreForTesting } from "../src/db/index.js";
 import { SqliteNovaStore } from "../src/db/sqliteStore.js";
 import { fetchAdzunaJobs } from "../src/jobs/providers/adzuna.js";
@@ -339,5 +339,28 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
     expect(dockerignore).toContain("*.sqlite*");
     expect(dockerignore).toContain("*.jks");
     expect(dockerignore).toContain("apps/mobile");
+  });
+
+  it("configures Render Free Web Service safely with disabled pollers and Render URL fallback", () => {
+    const flags = resolveRuntimeFlags(
+      {
+        RENDER: "true",
+        RENDER_EXTERNAL_URL: "https://weresume-api.onrender.com/",
+      },
+      "production",
+    );
+    expect(flags.isRender).toBe(true);
+    expect(flags.enableBackgroundPollers).toBe(false);
+    expect(flags.appBaseUrl).toBe("https://weresume-api.onrender.com");
+
+    const rootDir = path.resolve(process.cwd(), "../..");
+    const renderYaml = fs.readFileSync(path.join(rootDir, "render.yaml"), "utf8");
+    expect(renderYaml).toContain("runtime: docker");
+    expect(renderYaml).toContain("plan: free");
+    expect(renderYaml).toContain("healthCheckPath: /api/health");
+    expect(renderYaml).toContain("dockerfilePath: ./Dockerfile");
+    expect(renderYaml).toContain("ENABLE_BACKGROUND_POLLERS");
+    expect(renderYaml).toContain('value: "false"');
+    expect(renderYaml).not.toMatch(/SUPABASE_SERVICE_ROLE_KEY\s*\n\s*value:/);
   });
 });

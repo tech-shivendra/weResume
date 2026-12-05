@@ -15,6 +15,7 @@ const server = app.listen(env.port, env.host, () => {
     databaseMode: env.databaseMode,
     nodeEnv: env.nodeEnv,
     isCloudRun: env.isCloudRun,
+    isRender: env.isRender,
     enableBackgroundPollers: env.enableBackgroundPollers,
   });
 });

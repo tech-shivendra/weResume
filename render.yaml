@@ -1,0 +1,70 @@
+services:
+  - type: web
+    name: weresume-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "10000"
+      - key: ENABLE_BACKGROUND_POLLERS
+        value: "false"
+      - key: MOBILE_DEEP_LINK_SCHEME
+        value: weresume://
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: ADZUNA_COUNTRY
+        value: in
+      - key: GREENHOUSE_BOARDS
+        value: gitlab,figma,vercel,cloudflare,stripe,groww
+      - key: LEVER_COMPANIES
+        value: includedhealth,palantir
+      - key: APP_BASE_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: CREDENTIALS_ENCRYPTION_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_REDIRECT_URI
+        sync: false
+      - key: LINKEDIN_CLIENT_ID
+        sync: false
+      - key: LINKEDIN_CLIENT_SECRET
+        sync: false
+      - key: LINKEDIN_REDIRECT_URI
+        sync: false
+      - key: LINKEDIN_AUTH_REDIRECT_URI
+        sync: false
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false
+      - key: JOB_FEED_API_URL
+        sync: false
+      - key: JOB_FEED_API_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
