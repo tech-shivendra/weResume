@@ -8,8 +8,11 @@ dotenv.config();
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
+  HOST: z.string().default("0.0.0.0"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_BASE_URL: z.string().default("http://localhost:4000"),
+  CORS_ALLOWED_ORIGINS: z.string().optional(),
+  ENABLE_BACKGROUND_POLLERS: z.enum(["true", "false"]).optional(),
   MOBILE_DEEP_LINK_SCHEME: z.string().default("weresume://"),
   SUPABASE_URL: z.string().optional(),
   SUPABASE_ANON_KEY: z.string().optional(),
@@ -63,8 +66,18 @@ if (parsed.NODE_ENV === "production" && !encryptionKeyHex) {
 
 export const env = {
   port: parsed.PORT,
+  host: parsed.HOST,
   nodeEnv: parsed.NODE_ENV,
+  isCloudRun: Boolean(process.env.K_SERVICE),
+  enableBackgroundPollers:
+    parsed.ENABLE_BACKGROUND_POLLERS !== undefined
+      ? parsed.ENABLE_BACKGROUND_POLLERS === "true"
+      : !process.env.K_SERVICE && parsed.NODE_ENV !== "test",
   appBaseUrl: parsed.APP_BASE_URL,
+  corsAllowedOrigins: (parsed.CORS_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
   mobileDeepLinkScheme: parsed.MOBILE_DEEP_LINK_SCHEME,
   databaseMode: (isValidSupabaseUrl && parsed.NODE_ENV !== "test" ? "supabase" : "local") as
     | "supabase"

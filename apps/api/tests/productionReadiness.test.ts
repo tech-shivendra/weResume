@@ -3,13 +3,20 @@ import path from "node:path";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
+import { env } from "../src/config/env.js";
 import { setStoreForTesting } from "../src/db/index.js";
 import { SqliteNovaStore } from "../src/db/sqliteStore.js";
 import { fetchAdzunaJobs } from "../src/jobs/providers/adzuna.js";
 import { fetchGreenhouseJobs } from "../src/jobs/providers/greenhouse.js";
 import { fetchLeverJobs } from "../src/jobs/providers/lever.js";
 import { fetchRemotiveJobs, resetRemotiveCacheForTests } from "../src/jobs/providers/remotive.js";
-import { runJobAggregation } from "../src/jobs/services/jobAggregator.js";
+import {
+  isJobSyncSchedulerActive,
+  runJobAggregation,
+  startJobSyncScheduler,
+  stopJobSyncScheduler,
+} from "../src/jobs/services/jobAggregator.js";
+import { startSyncWorker, stopSyncWorker } from "../src/services/syncService.js";
 import { deduplicateNormalizedJobs } from "../src/jobs/services/jobDeduplicator.js";
 import { filterActiveNormalizedJobs } from "../src/jobs/services/jobExpiration.js";
 import { normalizeProviderJob } from "../src/jobs/services/jobNormalizer.js";
@@ -275,5 +282,62 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
     const sql = fs.readFileSync(sqlPath, "utf8");
     expect(sql).toMatch(/create\s+unique\s+index\s+if\s+not\s+exists\s+idx_job_listings_provider_ext_uidx\s+on\s+public\.job_listings\s*\(source_provider,\s*external_id\)\s*;/i);
     expect(sql).not.toMatch(/idx_job_listings_provider_ext_uidx[\s\S]*where\s+external_id\s+is\s+not\s+null/i);
+  });
+
+  it("enforces CORS origin allowlist while allowing native requests without Origin", async () => {
+    const originalOrigins = [...env.corsAllowedOrigins];
+    env.corsAllowedOrigins = ["https://admin.weresume.app"];
+    try {
+      const allowedRes = await request(app)
+        .get("/api/health")
+        .set("Origin", "https://admin.weresume.app");
+      expect(allowedRes.status).toBe(200);
+      expect(allowedRes.headers["access-control-allow-origin"]).toBe("https://admin.weresume.app");
+
+      const blockedRes = await request(app)
+        .get("/api/health")
+        .set("Origin", "https://evil.example.com");
+      expect(blockedRes.status).toBe(200);
+      expect(blockedRes.headers["access-control-allow-origin"]).toBeUndefined();
+
+      const nativeRes = await request(app).get("/api/health");
+      expect(nativeRes.status).toBe(200);
+      expect(nativeRes.headers["access-control-allow-origin"]).toBeUndefined();
+    } finally {
+      env.corsAllowedOrigins = originalOrigins;
+    }
+  });
+
+  it("skips background pollers when request-driven mode disables ENABLE_BACKGROUND_POLLERS", async () => {
+    const originalEnabled = env.enableBackgroundPollers;
+    env.enableBackgroundPollers = false;
+    try {
+      stopJobSyncScheduler();
+      startJobSyncScheduler();
+      startSyncWorker();
+      expect(isJobSyncSchedulerActive()).toBe(false);
+    } finally {
+      stopJobSyncScheduler();
+      await stopSyncWorker();
+      env.enableBackgroundPollers = originalEnabled;
+    }
+  });
+
+  it("provides a non-root Cloud Run Dockerfile and secret-excluding .dockerignore", () => {
+    const rootDir = path.resolve(process.cwd(), "../..");
+    const dockerfile = fs.readFileSync(path.join(rootDir, "Dockerfile"), "utf8");
+    const dockerignore = fs.readFileSync(path.join(rootDir, ".dockerignore"), "utf8");
+
+    expect(dockerfile).toContain("FROM node:22-slim AS builder");
+    expect(dockerfile).toContain("FROM node:22-slim AS runner");
+    expect(dockerfile).toContain("USER node");
+    expect(dockerfile).toContain("PORT=8080");
+    expect(dockerfile).toContain("HOST=0.0.0.0");
+    expect(dockerfile).toContain('CMD ["node", "dist/index.js"]');
+
+    expect(dockerignore).toContain(".env");
+    expect(dockerignore).toContain("*.sqlite*");
+    expect(dockerignore).toContain("*.jks");
+    expect(dockerignore).toContain("apps/mobile");
   });
 });

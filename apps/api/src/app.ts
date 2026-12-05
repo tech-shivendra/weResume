@@ -20,12 +20,53 @@ import privacyRouter from "./routes/v1/privacy.js";
 import profileImportRouter from "./routes/v1/profileImport.js";
 import resumesRouter from "./routes/v1/resumes.js";
 
+export function isCorsOriginAllowed(origin?: string): boolean {
+  if (!origin) {
+    // Allow native mobile clients (React Native / Expo), health probes, and curl without Origin header.
+    return true;
+  }
+
+  const normalized = origin.replace(/\/+$/, "");
+  if (env.corsAllowedOrigins.some((allowed) => allowed.replace(/\/+$/, "") === normalized)) {
+    return true;
+  }
+
+  try {
+    const appOrigin = new URL(env.appBaseUrl).origin;
+    if (normalized === appOrigin) {
+      return true;
+    }
+  } catch {
+    // Ignore malformed APP_BASE_URL when checking CORS allowlist
+  }
+
+  if (
+    env.nodeEnv !== "production" &&
+    (normalized.startsWith("http://localhost:") ||
+      normalized.startsWith("http://127.0.0.1:") ||
+      normalized.startsWith("exp://"))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export function createApp() {
   const app = express();
   app.set("trust proxy", 1);
 
   app.use(helmet());
-  app.use(cors());
+  app.use(
+    cors({
+      origin(origin, callback) {
+        callback(null, isCorsOriginAllowed(origin));
+      },
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+    }),
+  );
   app.use(express.json({ limit: "2mb" }));
 
   const authLimiter = rateLimit({

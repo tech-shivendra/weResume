@@ -19,6 +19,8 @@ import type {
   VerificationStatus,
 } from "@nova/shared";
 import { env } from "../config/env.js";
+import { createTimeoutFetch } from "../lib/httpTimeout.js";
+import { logger } from "../lib/logger.js";
 import type {
   AchievementRecord,
   AdminSettingsRecord,
@@ -71,6 +73,7 @@ export class SupabaseNovaStore implements NovaStore {
   constructor() {
     this.admin = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
+      global: { fetch: createTimeoutFetch(15_000) },
     });
   }
 
@@ -97,7 +100,7 @@ export class SupabaseNovaStore implements NovaStore {
   async saveOAuthState(record: OAuthStateRecord): Promise<void> {
     this.ephemeralOAuthStates.set(record.state, record);
     try {
-      await this.admin.from("oauth_states").upsert({
+      const { error } = await this.admin.from("oauth_states").upsert({
         state: record.state,
         user_id: record.userId,
         provider: record.provider,
@@ -106,8 +109,17 @@ export class SupabaseNovaStore implements NovaStore {
         redirect_to: record.redirectTo,
         expires_at: record.expiresAt,
       });
-    } catch {
-      // Fall back cleanly to memory if offline or unit testing
+      if (error) {
+        logger.warn("Failed to persist OAuth state to Supabase", {
+          provider: record.provider,
+          error: error.message,
+        });
+      }
+    } catch (err) {
+      logger.warn("Supabase OAuth state persistence threw error", {
+        provider: record.provider,
+        error: err instanceof Error ? err.message : "unknown",
+      });
     }
   }
 

@@ -269,7 +269,7 @@ export async function enqueueSyncJob(
 
   const job = await store.createSyncJob(userId, { connectedAccountId, provider, idempotencyKey });
 
-  if (options?.runImmediately) {
+  if (options?.runImmediately || (!bullQueue && !env.enableBackgroundPollers)) {
     return executeSyncJob(job);
   }
 
@@ -328,6 +328,10 @@ export async function syncAllConnectedAccounts(
 }
 
 export function startSyncWorker(): void {
+  if (!env.enableBackgroundPollers) {
+    logger.info("Background sync worker disabled for request-driven runtime");
+    return;
+  }
   if (env.redisUrl && !bullQueue) {
     try {
       const connection = new Redis(env.redisUrl, { maxRetriesPerRequest: null });

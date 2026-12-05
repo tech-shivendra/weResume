@@ -9,6 +9,7 @@ import type { JobAggregatorRunSummary, ProviderFetchResult } from "../types.js";
 import { deduplicateNormalizedJobs } from "./jobDeduplicator.js";
 import { filterActiveNormalizedJobs } from "./jobExpiration.js";
 
+let startupTimer: NodeJS.Timeout | null = null;
 let syncTimer: NodeJS.Timeout | null = null;
 let inFlightAggregation: Promise<JobAggregatorRunSummary> | null = null;
 let lastSummary: JobAggregatorRunSummary | null = null;
@@ -112,12 +113,21 @@ export async function ensureLiveJobsPopulated(options: { forceIfEmpty?: boolean 
   await runJobAggregation({ forceRefresh: false });
 }
 
+export function isJobSyncSchedulerActive(): boolean {
+  return Boolean(startupTimer || syncTimer);
+}
+
 export function startJobSyncScheduler(): void {
-  if (syncTimer) return;
+  if (!env.enableBackgroundPollers) {
+    logger.info("Background job sync scheduler disabled for request-driven runtime");
+    return;
+  }
+  if (syncTimer || startupTimer) return;
   const intervalMs = Math.max(15, env.jobSyncIntervalMinutes) * 60 * 1000;
 
   // Trigger initial background hydration shortly after startup without blocking boot.
-  setTimeout(() => {
+  startupTimer = setTimeout(() => {
+    startupTimer = null;
     void runJobAggregation().catch((err) => {
       logger.warn("Initial background job sync failed", {
         error: err instanceof Error ? err.message : String(err),
@@ -135,6 +145,10 @@ export function startJobSyncScheduler(): void {
 }
 
 export function stopJobSyncScheduler(): void {
+  if (startupTimer) {
+    clearTimeout(startupTimer);
+    startupTimer = null;
+  }
   if (syncTimer) {
     clearInterval(syncTimer);
     syncTimer = null;

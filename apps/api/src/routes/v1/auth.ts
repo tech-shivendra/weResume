@@ -6,6 +6,7 @@ import { env } from "../../config/env.js";
 import { getStore } from "../../db/index.js";
 import { SupabaseNovaStore } from "../../db/supabaseStore.js";
 import { generateOAuthState, generateOidcNonce, generatePkcePair } from "../../lib/crypto.js";
+import { createTimeoutFetch } from "../../lib/httpTimeout.js";
 import {
   exchangeLinkedInAuthorizationCode,
   fetchLinkedInUserInfo,
@@ -47,6 +48,7 @@ export function isAllowedRedirectUri(uri: string): boolean {
 function createAnonSupabaseClient() {
   return createClient(env.supabaseUrl, env.supabaseAnonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: createTimeoutFetch(15_000) },
   });
 }
 
