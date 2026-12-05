@@ -1348,8 +1348,8 @@ export class SupabaseNovaStore implements NovaStore {
       return rows.length;
     }
 
-    // If 0005 schema columns aren't deployed yet on remote Postgres, avoid crashing syncs.
-    if (res.error.message.includes("column") || res.error.message.includes("PGRST204") || res.error.message.includes("conflict")) {
+    // Only tolerate missing-column / schema-cache errors on pre-0005 databases; surface real conflict/constraint errors.
+    if (res.error.message.includes("column") || res.error.message.includes("PGRST204")) {
       return 0;
     }
     throw new Error(res.error.message);

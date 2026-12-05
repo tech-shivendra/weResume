@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
@@ -266,5 +268,12 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
     } else {
       expect(typeof res.body.error).toBe("string");
     }
+  });
+
+  it("ensures migration 0005 unique index matches Supabase onConflict upsert specification", () => {
+    const sqlPath = path.resolve(process.cwd(), "../../supabase/migrations/0005_real_job_aggregator.sql");
+    const sql = fs.readFileSync(sqlPath, "utf8");
+    expect(sql).toMatch(/create\s+unique\s+index\s+if\s+not\s+exists\s+idx_job_listings_provider_ext_uidx\s+on\s+public\.job_listings\s*\(source_provider,\s*external_id\)\s*;/i);
+    expect(sql).not.toMatch(/idx_job_listings_provider_ext_uidx[\s\S]*where\s+external_id\s+is\s+not\s+null/i);
   });
 });
