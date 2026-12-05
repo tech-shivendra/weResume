@@ -5,7 +5,12 @@ import { z } from "zod";
 import { env } from "../../config/env.js";
 import { getStore } from "../../db/index.js";
 import { SupabaseNovaStore } from "../../db/supabaseStore.js";
-import { generateOAuthState, generatePkcePair } from "../../lib/crypto.js";
+import { generateOAuthState, generateOidcNonce, generatePkcePair } from "../../lib/crypto.js";
+import {
+  exchangeLinkedInAuthorizationCode,
+  fetchLinkedInUserInfo,
+  verifyLinkedInIdToken,
+} from "../../lib/linkedinOidc.js";
 import { requireAuth, signLocalJwt } from "../../middleware/auth.js";
 import { AppError, validateBody } from "../../middleware/validate.js";
 
@@ -242,7 +247,7 @@ export async function completeLinkedInAuthWithSavedState(params: {
   code?: string;
   oauthError?: string;
   oauthErrorDescription?: string;
-  savedState: { redirectTo?: string | null };
+  savedState: { redirectTo?: string | null; nonce?: string | null };
   redirectUri: string;
   res: Response;
 }): Promise<void> {
@@ -256,42 +261,37 @@ export async function completeLinkedInAuthWithSavedState(params: {
       res.redirect(target.toString());
       return;
     }
-    throw new AppError(400, msg);
+    throw new AppError(400, msg, "OAUTH_CANCELLED");
   }
 
   if (!code) {
-    throw new AppError(400, "Missing LinkedIn authorization code.");
+    throw new AppError(400, "Missing LinkedIn authorization code.", "MISSING_OAUTH_CODE");
   }
 
   const store = getStore();
-  const tokenRes = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirectUri,
-      client_id: env.linkedinClientId,
-      client_secret: env.linkedinClientSecret,
-    }).toString(),
+  const tokenData = await exchangeLinkedInAuthorizationCode({
+    code,
+    redirectUri,
   });
-  const tokenJson = (await tokenRes.json()) as {
-    access_token?: string;
-    error?: string;
-    error_description?: string;
-  };
-  if (!tokenRes.ok || !tokenJson.access_token) {
-    throw new AppError(
-      400,
-      tokenJson.error_description || tokenJson.error || "LinkedIn OpenID token exchange failed.",
-    );
+
+  const idClaims = tokenData.idToken
+    ? await verifyLinkedInIdToken({
+        idToken: tokenData.idToken,
+        expectedNonce: savedState.nonce,
+      })
+    : null;
+
+  const userInfo = await fetchLinkedInUserInfo(tokenData.accessToken);
+  if (idClaims && userInfo.sub && userInfo.sub !== idClaims.sub) {
+    throw new AppError(401, "LinkedIn subject identifier mismatch.", "INVALID_ID_TOKEN");
   }
 
-  const userRes = await fetch("https://api.linkedin.com/v2/userinfo", {
-    headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-  });
-  const claims = (await userRes.json()) as { email?: string; name?: string; picture?: string; sub?: string };
-  if (!claims.email) {
+  const resolvedEmail = userInfo.email ?? idClaims?.email ?? null;
+  const resolvedName = userInfo.name ?? idClaims?.name ?? null;
+  const resolvedPicture = userInfo.picture ?? idClaims?.picture ?? null;
+  const subjectId = idClaims?.sub ?? userInfo.sub ?? null;
+
+  if (!resolvedEmail) {
     throw new AppError(400, "LinkedIn did not grant an email claim required for sign-in.");
   }
 
@@ -302,15 +302,15 @@ export async function completeLinkedInAuthWithSavedState(params: {
   if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
     const issued = await issueSupabaseSessionForVerifiedEmail(
       store,
-      claims.email,
-      claims.name ?? null,
-      claims.picture ?? null,
+      resolvedEmail,
+      resolvedName,
+      resolvedPicture,
     );
     accessToken = issued.accessToken;
     refreshToken = issued.refreshToken;
     userProfile = issued.user;
   } else {
-    const profile = await store.createOrGetLocalUser(claims.email, claims.name ?? null, claims.picture ?? null);
+    const profile = await store.createOrGetLocalUser(resolvedEmail, resolvedName, resolvedPicture);
     const sessionId = crypto.randomUUID();
     await store.createLocalSession(sessionId, profile.id, new Date(Date.now() + 7 * 86400 * 1000).toISOString());
     accessToken = signLocalJwt({ sub: profile.id, sid: sessionId, email: profile.email ?? undefined });
@@ -319,15 +319,19 @@ export async function completeLinkedInAuthWithSavedState(params: {
 
   await store.upsertConnectedAccount(userProfile.id, {
     provider: "linkedin",
-    externalUserId: claims.sub ?? claims.email,
-    usernameOrUrl: claims.email,
+    externalUserId: subjectId ?? resolvedEmail,
+    usernameOrUrl: resolvedName ?? resolvedEmail,
     authMode: "oauth",
     status: "connected",
-    scopes: ["openid", "profile", "email"],
+    scopes: (tokenData.scope ?? "openid profile email").split(/\s+/).filter(Boolean),
     metadata: {
-      name: claims.name ?? null,
-      email: claims.email,
-      avatarUrl: claims.picture ?? null,
+      name: resolvedName,
+      email: resolvedEmail,
+      emailVerified: userInfo.email_verified ?? idClaims?.email_verified ?? null,
+      picture: resolvedPicture,
+      oidcSubject: subjectId,
+      oidcIssuer: idClaims?.iss ?? null,
+      identityOnly: true,
       note: "LinkedIn OpenID connected automatically at sign-in.",
     },
     lastSyncedAt: new Date().toISOString(),
@@ -374,6 +378,7 @@ router.get("/linkedin/start", async (req, res, next) => {
     }
 
     const state = generateOAuthState();
+    const nonce = generateOidcNonce();
     const { codeVerifier } = generatePkcePair();
 
     await store.saveOAuthState({
@@ -381,6 +386,7 @@ router.get("/linkedin/start", async (req, res, next) => {
       userId: null,
       provider: "linkedin_auth",
       codeVerifier,
+      nonce,
       redirectTo: requestedRedirect,
       expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     });
@@ -391,6 +397,7 @@ router.get("/linkedin/start", async (req, res, next) => {
     url.searchParams.set("redirect_uri", env.linkedinAuthRedirectUri);
     url.searchParams.set("scope", "openid profile email");
     url.searchParams.set("state", state);
+    url.searchParams.set("nonce", nonce);
 
     res.json({ authorizationUrl: url.toString() });
   } catch (err) {

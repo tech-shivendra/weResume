@@ -3,9 +3,21 @@ import { classifySkillGaps } from "@nova/shared";
 import { env } from "../config/env.js";
 import { getStore } from "../db/index.js";
 import { AppError } from "../middleware/validate.js";
+import { ingestUserCareerKnowledge, retrieveRelevantCareerKnowledge } from "./knowledgeBaseService.js";
 import { buildScoringInput, getUnifiedProfile } from "./profileService.js";
 
-const PROMPT_VERSION = "nova-career-agent-v1";
+const PROMPT_VERSION = "nova-career-agent-v2-rag";
+
+export type AiCopilotResponderFn = (input: {
+  prompt: string;
+  retrievedContext: Array<{ title: string; sourcePlatform: string; sourceType: string; content: string }>;
+}) => Promise<{ text: string; tokensUsed?: number }>;
+
+let customCopilotOverride: AiCopilotResponderFn | null = null;
+
+export function setAiCopilotOverride(fn: AiCopilotResponderFn | null): void {
+  customCopilotOverride = fn;
+}
 
 export async function sendAgentMessage(userId: string, conversationId: string, userContent: string) {
   const store = getStore();
@@ -14,12 +26,29 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
     throw new AppError(404, "Conversation not found.");
   }
 
-  // Strictly retrieve ONLY the authenticated user's own data
-  const [unified, scoringInput, resumes, atsList] = await Promise.all([
+  const settings = await store.getAdminSettings();
+  const dayStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const usage = await store.getUsageSummary(userId, dayStart);
+  if ((usage.byAction.ai_chat?.units ?? 0) >= settings.dailyAiRequestLimit) {
+    throw new AppError(
+      429,
+      `Daily AI assistant quota (${settings.dailyAiRequestLimit} requests) reached.`,
+      "AI_QUOTA_EXCEEDED",
+    );
+  }
+
+  // Strictly retrieve ONLY the authenticated user's own data + RAG top-K slices
+  const [unified, scoringInput, resumes, atsList, relevantKnowledge, snapshot] = await Promise.all([
     getUnifiedProfile(userId),
     buildScoringInput(userId),
     store.listResumes(userId),
     store.listAtsAnalyses(userId),
+    retrieveRelevantCareerKnowledge(userId, userContent, 6),
+    store.getCareerContextSnapshot(userId).then(async (snap) => {
+      if (snap) return snap;
+      const ingested = await ingestUserCareerKnowledge(userId);
+      return ingested.snapshot;
+    }),
   ]);
 
   const gaps = classifySkillGaps(scoringInput);
@@ -36,6 +65,7 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
     readinessScore: unified.careerProfile.readinessScore,
     resumeCount: resumes.length,
     atsAnalysesCount: atsList.length,
+    retrievedNodesCount: relevantKnowledge.length,
     promptVersion: PROMPT_VERSION,
   };
 
@@ -47,33 +77,60 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
     evidenceRefs: [],
   });
 
-  const evidenceRefs: Array<{ label: string; source: string }> = [];
-  if (unified.projects.length > 0) {
-    evidenceRefs.push({
-      label: `${unified.projects.length} project(s)`,
-      source: unified.projects.slice(0, 2).map((p) => p.title).join(", "),
-    });
+  // Build strict evidence citations directly from retrieved knowledge nodes + profile summary
+  const evidenceRefs: Array<{ label: string; source: string }> = relevantKnowledge
+    .slice(0, 5)
+    .map((node) => ({
+      label: node.title,
+      source: `${node.sourcePlatform} · ${node.sourceType}`,
+    }));
+  if (evidenceRefs.length === 0) {
+    evidenceRefs.push({ label: "Target role", source: scoringInput.targetRole });
   }
-  if (unified.skills.length > 0) {
-    evidenceRefs.push({
-      label: `${unified.skills.length} skill(s)`,
-      source: unified.skills.slice(0, 4).map((s) => s.name).join(", "),
-    });
-  }
-  if (connectedNames.length > 0) {
-    evidenceRefs.push({
-      label: "Connected platforms",
-      source: connectedNames.join(", "),
-    });
-  }
-  evidenceRefs.push({
-    label: "Target role",
-    source: scoringInput.targetRole,
-  });
 
   let assistantReply = "";
+  let tokensUsed = 0;
 
-  if (env.geminiApiKey) {
+  const groundedContext = {
+    targetRole: scoringInput.targetRole,
+    experienceLevel: unified.preferences.experienceLevel,
+    readinessScore: unified.careerProfile.readinessScore,
+    connectedPlatforms: connectedNames,
+    careerContextSummary: snapshot.contextJson.careerProfile,
+    userNotes: snapshot.userNotes ?? null,
+    retrievedEvidence: relevantKnowledge.map((n) => ({
+      sourcePlatform: n.sourcePlatform,
+      sourceType: n.sourceType,
+      title: n.title,
+      content: n.content,
+      relevanceScore: n.combinedScore,
+    })),
+    skillGaps: gaps.slice(0, 10).map((g) => ({ skill: g.skill, status: g.status })),
+    latestAtsScore: atsList[0]?.overallScore ?? null,
+  };
+
+  const systemInstruction = `You are weResume 2.0 Career Copilot.
+GROUNDING RULES:
+1. Answer strictly using the user's RAG-retrieved career evidence and persistent CareerContextSummary JSON provided below.
+2. Explicitly separate "Verified Evidence" (citing source platform/repo/document) from "AI Recommendations" and "Missing Data".
+3. Never claim a collaborator/contributor repo was solely built by the user.
+4. Never fabricate metrics, skills, certifications, or companies. If information is missing from the retrieved context, say so clearly.
+
+CAREER INTELLIGENCE CONTEXT:\n${JSON.stringify(groundedContext)}`;
+
+  if (customCopilotOverride) {
+    const mockRes = await customCopilotOverride({
+      prompt: userContent,
+      retrievedContext: relevantKnowledge.map((n) => ({
+        title: n.title,
+        sourcePlatform: n.sourcePlatform,
+        sourceType: n.sourceType,
+        content: n.content,
+      })),
+    });
+    assistantReply = mockRes.text.trim();
+    tokensUsed = mockRes.tokensUsed ?? 0;
+  } else if (env.geminiApiKey) {
     try {
       const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
       const recentHistory = existing.messages.slice(-8).map((m) => ({
@@ -81,61 +138,64 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
         parts: [{ text: m.content }],
       }));
 
-      const groundedContext = {
-        targetRole: scoringInput.targetRole,
-        experienceLevel: unified.preferences.experienceLevel,
-        readinessScore: unified.careerProfile.readinessScore,
-        connectedPlatforms: connectedNames,
-        skills: unified.skills.map((s) => ({ name: s.name, level: s.level, provenance: s.provenance })),
-        projects: unified.projects.map((p) => ({
-          title: p.title,
-          techStack: p.techStack,
-          hasRepo: Boolean(p.repoUrl),
-          hasLiveUrl: Boolean(p.liveUrl),
-        })),
-        experiences: unified.experiences.map((e) => ({ title: e.title, company: e.company })),
-        codingStats: unified.codingStats.map((c) => ({ provider: c.provider, metrics: c.metrics })),
-        skillGaps: gaps.map((g) => ({ skill: g.skill, status: g.status })),
-        latestAtsScore: atsList[0]?.overallScore ?? null,
-      };
-
       const response = await ai.models.generateContent({
-        model: env.geminiModel,
+        model: settings.geminiModel || env.geminiModel,
         contents: [
           ...recentHistory,
           { role: "user", parts: [{ text: userContent }] },
         ],
         config: {
-          systemInstruction:
-            `You are weResume Career Copilot. Ground every factual claim strictly in the provided user profile JSON. Explicitly distinguish verified facts from recommendations. State clearly when data is missing. Never invent work experience, skills, or certifications, and never promise hiring or job offers.\n\nUSER PROFILE CONTEXT:\n${JSON.stringify(groundedContext)}`,
-          temperature: 0.3,
-          maxOutputTokens: 600,
+          systemInstruction,
+          temperature: 0.25,
+          maxOutputTokens: 700,
         },
       });
 
       assistantReply = response.text?.trim() || "";
+      tokensUsed = response.usageMetadata?.totalTokenCount ?? 0;
     } catch {
       assistantReply = "";
     }
   }
 
-  // Grounded deterministic fallback when Gemini API is unconfigured or unavailable
+  // Deterministic RAG-grounded fallback when Gemini API is unconfigured/unavailable
   if (!assistantReply) {
     const strong = gaps.filter((g) => g.status === "strong").map((g) => g.skill);
     const missing = gaps.filter((g) => g.status === "needs_evidence").map((g) => g.skill);
     const qLower = userContent.toLowerCase();
+    const evidenceLines =
+      relevantKnowledge.length > 0
+        ? relevantKnowledge
+            .slice(0, 3)
+            .map((k) => `• [${k.sourcePlatform}] ${k.title}: ${k.content.slice(0, 140)}`)
+            .join("\n")
+        : "• No external synced repository/coding evidence indexed yet.";
 
     if (qLower.includes("resume")) {
       assistantReply =
-        resumes.length === 0
-          ? `Verified status: You haven't generated a weResume resume yet, and you currently have ${unified.projects.length} project(s) and ${unified.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume from the Resume tab, then add measurable outcomes and repository links to your top projects.`
-          : `Verified facts: You have ${resumes.length} resume(s) targeting ${scoringInput.targetRole}, with ${unified.projects.length} project(s) and ${unified.experiences.length} experience entry(s)${atsList[0] ? ` (latest ATS check: ${atsList[0].overallScore}/100)` : ""}.\n\nSuggestion: Highlight concrete impact metrics and ensure ${missing.slice(0, 2).join(" and ") || "deployed links"} appear with supporting project evidence.`;
+        `Verified Evidence Retrieved:\n${evidenceLines}\n\n` +
+        (resumes.length === 0
+          ? `Status: No resume generated yet (${unified.projects.length} project(s), ${unified.skills.length} skill(s)). Generate your first role-tailored resume in the Resume tab.`
+          : `Status: ${resumes.length} resume(s) targeting ${scoringInput.targetRole}${atsList[0] ? ` (latest ATS check: ${atsList[0].overallScore}/100)` : ""}.\n\nAI Recommendations: Emphasize quantified impact for your retrieved projects and close gaps in ${missing.slice(0, 2).join(", ") || "deployment links"}.`);
     } else if (qLower.includes("roadmap") || qLower.includes("30-day") || qLower.includes("plan")) {
-      assistantReply = `For your target role (${scoringInput.targetRole}), your current readiness score is ${unified.careerProfile.readinessScore}/100.\n\nSuggested 30-day focus:\n1. Close priority evidence gaps: ${missing.slice(0, 3).join(", ") || "add deeper production benchmarks"}.\n2. Ship one end-to-end project with automated tests and a live deployment URL.\n3. Update your living resume and validate it with the ATS analyzer.`;
+      assistantReply =
+        `Verified Context (${scoringInput.targetRole}, readiness ${unified.careerProfile.readinessScore}/100):\n${evidenceLines}\n\nAI 30-Day Recommendations:\n1. Close evidence gaps: ${missing.slice(0, 3).join(", ") || "add deeper benchmarks"}.\n2. Ship one documented project with automated tests.\n3. Run ATS verification on your updated resume.`;
     } else {
-      assistantReply = `Based on your profile for ${scoringInput.targetRole} (readiness ${unified.careerProfile.readinessScore}/100):\n• Verified strengths: ${strong.length > 0 ? strong.join(", ") : "no strong verified skills recorded yet"}.\n• Evidence gaps: ${missing.length > 0 ? missing.slice(0, 4).join(", ") : "none detected across core benchmarks"}.\n• Connected sources: ${connectedNames.length > 0 ? connectedNames.join(", ") : "none connected yet"}.\n\nSuggestion: ${missing[0] ? `Build or document a small project demonstrating ${missing[0]} to strengthen your readiness.` : "Run an ATS check against a target job description to tailor your resume."}`;
+      assistantReply =
+        `Verified Evidence (${scoringInput.targetRole} · Readiness ${unified.careerProfile.readinessScore}/100):\n${evidenceLines}\n\n` +
+        `• Strong verified skills: ${strong.length > 0 ? strong.join(", ") : "none verified yet"}.\n` +
+        `• Missing / needs evidence: ${missing.length > 0 ? missing.slice(0, 4).join(", ") : "none across core benchmarks"}.\n\n` +
+        `AI Recommendation: ${missing[0] ? `Create or analyze a repository demonstrating ${missing[0]} to strengthen your ${scoringInput.targetRole} readiness.` : "Analyze additional GitHub repositories or run an ATS job match check."}`;
     }
   }
+
+  await store.recordUsageLog(userId, {
+    actionType: "ai_chat",
+    provider: "gemini",
+    units: 1,
+    tokensUsed,
+    metadata: { retrievedNodes: relevantKnowledge.length },
+  });
 
   const assistantMsg = await store.addAiMessage(userId, {
     conversationId,
@@ -147,6 +207,7 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
 
   return {
     message: assistantMsg,
-    disclaimer: "AI responses are career guidance grounded in your profile, not a hiring guarantee.",
+    retrievedEvidenceCount: relevantKnowledge.length,
+    disclaimer: "AI responses are grounded in your retrieved career evidence, not a hiring guarantee.",
   };
 }

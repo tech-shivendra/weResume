@@ -7,7 +7,7 @@ export declare const PLATFORM_PROVIDERS: readonly ["github", "linkedin", "leetco
 export type PlatformProvider = (typeof PLATFORM_PROVIDERS)[number];
 export declare const CONNECTION_STATUSES: readonly ["connected", "pending", "needs_attention", "disconnected"];
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
-export declare const PROVENANCE_TYPES: readonly ["provider", "user", "ai_inferred"];
+export declare const PROVENANCE_TYPES: readonly ["provider", "user", "ai_inferred", "document_import"];
 export type ProvenanceType = (typeof PROVENANCE_TYPES)[number];
 export declare const SKILL_LEVELS: readonly ["strong", "developing", "needs_evidence"];
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
@@ -61,11 +61,31 @@ export declare const updatePreferencesSchema: z.ZodObject<{
 export declare const connectPlatformSchema: z.ZodObject<{
     handleOrUrl: z.ZodOptional<z.ZodString>;
     authMode: z.ZodOptional<z.ZodEnum<["oauth", "public_handle", "profile_url", "manual_verified"]>>;
+    includePrivateRepos: z.ZodOptional<z.ZodBoolean>;
     redirectTo: z.ZodOptional<z.ZodString>;
     manualStats: z.ZodOptional<z.ZodObject<{
         solvedCount: z.ZodOptional<z.ZodNumber>;
+        easySolved: z.ZodOptional<z.ZodNumber>;
+        mediumSolved: z.ZodOptional<z.ZodNumber>;
+        hardSolved: z.ZodOptional<z.ZodNumber>;
         rating: z.ZodOptional<z.ZodNumber>;
+        contestParticipation: z.ZodOptional<z.ZodNumber>;
+        ranking: z.ZodOptional<z.ZodNumber>;
         rankOrTier: z.ZodOptional<z.ZodString>;
+        recentActivity: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            title: z.ZodString;
+            difficulty: z.ZodOptional<z.ZodEnum<["easy", "medium", "hard"]>>;
+            solvedAt: z.ZodOptional<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            title: string;
+            difficulty?: "easy" | "medium" | "hard" | undefined;
+            solvedAt?: string | undefined;
+        }, {
+            title: string;
+            difficulty?: "easy" | "medium" | "hard" | undefined;
+            solvedAt?: string | undefined;
+        }>, "many">>;
+        sourceMethod: z.ZodOptional<z.ZodEnum<["public_profile_api", "user_export_json", "user_confirmed"]>>;
         badges: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         certificates: z.ZodOptional<z.ZodArray<z.ZodObject<{
             title: z.ZodString;
@@ -92,8 +112,19 @@ export declare const connectPlatformSchema: z.ZodObject<{
         }>, "many">>;
     }, "strip", z.ZodTypeAny, {
         solvedCount?: number | undefined;
+        easySolved?: number | undefined;
+        mediumSolved?: number | undefined;
+        hardSolved?: number | undefined;
         rating?: number | undefined;
+        contestParticipation?: number | undefined;
+        ranking?: number | undefined;
         rankOrTier?: string | undefined;
+        recentActivity?: {
+            title: string;
+            difficulty?: "easy" | "medium" | "hard" | undefined;
+            solvedAt?: string | undefined;
+        }[] | undefined;
+        sourceMethod?: "public_profile_api" | "user_export_json" | "user_confirmed" | undefined;
         badges?: string[] | undefined;
         certificates?: {
             title: string;
@@ -106,8 +137,19 @@ export declare const connectPlatformSchema: z.ZodObject<{
         }[] | undefined;
     }, {
         solvedCount?: number | undefined;
+        easySolved?: number | undefined;
+        mediumSolved?: number | undefined;
+        hardSolved?: number | undefined;
         rating?: number | undefined;
+        contestParticipation?: number | undefined;
+        ranking?: number | undefined;
         rankOrTier?: string | undefined;
+        recentActivity?: {
+            title: string;
+            difficulty?: "easy" | "medium" | "hard" | undefined;
+            solvedAt?: string | undefined;
+        }[] | undefined;
+        sourceMethod?: "public_profile_api" | "user_export_json" | "user_confirmed" | undefined;
         badges?: string[] | undefined;
         certificates?: {
             title: string;
@@ -122,11 +164,23 @@ export declare const connectPlatformSchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     handleOrUrl?: string | undefined;
     authMode?: "oauth" | "public_handle" | "profile_url" | "manual_verified" | undefined;
+    includePrivateRepos?: boolean | undefined;
     redirectTo?: string | undefined;
     manualStats?: {
         solvedCount?: number | undefined;
+        easySolved?: number | undefined;
+        mediumSolved?: number | undefined;
+        hardSolved?: number | undefined;
         rating?: number | undefined;
+        contestParticipation?: number | undefined;
+        ranking?: number | undefined;
         rankOrTier?: string | undefined;
+        recentActivity?: {
+            title: string;
+            difficulty?: "easy" | "medium" | "hard" | undefined;
+            solvedAt?: string | undefined;
+        }[] | undefined;
+        sourceMethod?: "public_profile_api" | "user_export_json" | "user_confirmed" | undefined;
         badges?: string[] | undefined;
         certificates?: {
             title: string;
@@ -141,11 +195,23 @@ export declare const connectPlatformSchema: z.ZodObject<{
 }, {
     handleOrUrl?: string | undefined;
     authMode?: "oauth" | "public_handle" | "profile_url" | "manual_verified" | undefined;
+    includePrivateRepos?: boolean | undefined;
     redirectTo?: string | undefined;
     manualStats?: {
         solvedCount?: number | undefined;
+        easySolved?: number | undefined;
+        mediumSolved?: number | undefined;
+        hardSolved?: number | undefined;
         rating?: number | undefined;
+        contestParticipation?: number | undefined;
+        ranking?: number | undefined;
         rankOrTier?: string | undefined;
+        recentActivity?: {
+            title: string;
+            difficulty?: "easy" | "medium" | "hard" | undefined;
+            solvedAt?: string | undefined;
+        }[] | undefined;
+        sourceMethod?: "public_profile_api" | "user_export_json" | "user_confirmed" | undefined;
         badges?: string[] | undefined;
         certificates?: {
             title: string;
@@ -302,7 +368,7 @@ export declare const resumeContentSchema: z.ZodObject<{
         endDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
         isCurrent: z.ZodBoolean;
         bullets: z.ZodArray<z.ZodString, "many">;
-        provenance: z.ZodEnum<["provider", "user", "ai_inferred"]>;
+        provenance: z.ZodEnum<["provider", "user", "ai_inferred", "document_import"]>;
     }, "strip", z.ZodTypeAny, {
         title: string;
         company: string;
@@ -310,7 +376,7 @@ export declare const resumeContentSchema: z.ZodObject<{
         isCurrent: boolean;
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         location?: string | null | undefined;
         endDate?: string | null | undefined;
     }, {
@@ -320,7 +386,7 @@ export declare const resumeContentSchema: z.ZodObject<{
         isCurrent: boolean;
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         location?: string | null | undefined;
         endDate?: string | null | undefined;
     }>, "many">;
@@ -331,13 +397,13 @@ export declare const resumeContentSchema: z.ZodObject<{
         bullets: z.ZodArray<z.ZodString, "many">;
         repoUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
         liveUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-        provenance: z.ZodEnum<["provider", "user", "ai_inferred"]>;
+        provenance: z.ZodEnum<["provider", "user", "ai_inferred", "document_import"]>;
     }, "strip", z.ZodTypeAny, {
         title: string;
         techStack: string[];
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         repoUrl?: string | null | undefined;
         liveUrl?: string | null | undefined;
     }, {
@@ -345,22 +411,22 @@ export declare const resumeContentSchema: z.ZodObject<{
         techStack: string[];
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         repoUrl?: string | null | undefined;
         liveUrl?: string | null | undefined;
     }>, "many">;
     skills: z.ZodArray<z.ZodObject<{
         name: z.ZodString;
         level: z.ZodEnum<["strong", "developing", "needs_evidence"]>;
-        provenance: z.ZodEnum<["provider", "user", "ai_inferred"]>;
+        provenance: z.ZodEnum<["provider", "user", "ai_inferred", "document_import"]>;
     }, "strip", z.ZodTypeAny, {
         name: string;
         level: "strong" | "developing" | "needs_evidence";
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
     }, {
         name: string;
         level: "strong" | "developing" | "needs_evidence";
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
     }>, "many">;
     education: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
@@ -416,14 +482,14 @@ export declare const resumeContentSchema: z.ZodObject<{
         techStack: string[];
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         repoUrl?: string | null | undefined;
         liveUrl?: string | null | undefined;
     }[];
     skills: {
         name: string;
         level: "strong" | "developing" | "needs_evidence";
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
     }[];
     education: {
         institution: string;
@@ -459,7 +525,7 @@ export declare const resumeContentSchema: z.ZodObject<{
         isCurrent: boolean;
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         location?: string | null | undefined;
         endDate?: string | null | undefined;
     }[];
@@ -470,14 +536,14 @@ export declare const resumeContentSchema: z.ZodObject<{
         techStack: string[];
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         repoUrl?: string | null | undefined;
         liveUrl?: string | null | undefined;
     }[];
     skills: {
         name: string;
         level: "strong" | "developing" | "needs_evidence";
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
     }[];
     education: {
         institution: string;
@@ -513,7 +579,7 @@ export declare const resumeContentSchema: z.ZodObject<{
         isCurrent: boolean;
         id: string;
         bullets: string[];
-        provenance: "provider" | "user" | "ai_inferred";
+        provenance: "provider" | "user" | "ai_inferred" | "document_import";
         location?: string | null | undefined;
         endDate?: string | null | undefined;
     }[];
@@ -567,7 +633,7 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             endDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             isCurrent: z.ZodBoolean;
             bullets: z.ZodArray<z.ZodString, "many">;
-            provenance: z.ZodEnum<["provider", "user", "ai_inferred"]>;
+            provenance: z.ZodEnum<["provider", "user", "ai_inferred", "document_import"]>;
         }, "strip", z.ZodTypeAny, {
             title: string;
             company: string;
@@ -575,7 +641,7 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             isCurrent: boolean;
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             location?: string | null | undefined;
             endDate?: string | null | undefined;
         }, {
@@ -585,7 +651,7 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             isCurrent: boolean;
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             location?: string | null | undefined;
             endDate?: string | null | undefined;
         }>, "many">;
@@ -596,13 +662,13 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             bullets: z.ZodArray<z.ZodString, "many">;
             repoUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
             liveUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
-            provenance: z.ZodEnum<["provider", "user", "ai_inferred"]>;
+            provenance: z.ZodEnum<["provider", "user", "ai_inferred", "document_import"]>;
         }, "strip", z.ZodTypeAny, {
             title: string;
             techStack: string[];
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             repoUrl?: string | null | undefined;
             liveUrl?: string | null | undefined;
         }, {
@@ -610,22 +676,22 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             techStack: string[];
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             repoUrl?: string | null | undefined;
             liveUrl?: string | null | undefined;
         }>, "many">;
         skills: z.ZodArray<z.ZodObject<{
             name: z.ZodString;
             level: z.ZodEnum<["strong", "developing", "needs_evidence"]>;
-            provenance: z.ZodEnum<["provider", "user", "ai_inferred"]>;
+            provenance: z.ZodEnum<["provider", "user", "ai_inferred", "document_import"]>;
         }, "strip", z.ZodTypeAny, {
             name: string;
             level: "strong" | "developing" | "needs_evidence";
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
         }, {
             name: string;
             level: "strong" | "developing" | "needs_evidence";
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
         }>, "many">;
         education: z.ZodArray<z.ZodObject<{
             id: z.ZodString;
@@ -681,14 +747,14 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             techStack: string[];
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             repoUrl?: string | null | undefined;
             liveUrl?: string | null | undefined;
         }[];
         skills: {
             name: string;
             level: "strong" | "developing" | "needs_evidence";
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
         }[];
         education: {
             institution: string;
@@ -724,7 +790,7 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             isCurrent: boolean;
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             location?: string | null | undefined;
             endDate?: string | null | undefined;
         }[];
@@ -735,14 +801,14 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             techStack: string[];
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             repoUrl?: string | null | undefined;
             liveUrl?: string | null | undefined;
         }[];
         skills: {
             name: string;
             level: "strong" | "developing" | "needs_evidence";
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
         }[];
         education: {
             institution: string;
@@ -778,7 +844,7 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             isCurrent: boolean;
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             location?: string | null | undefined;
             endDate?: string | null | undefined;
         }[];
@@ -794,14 +860,14 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             techStack: string[];
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             repoUrl?: string | null | undefined;
             liveUrl?: string | null | undefined;
         }[];
         skills: {
             name: string;
             level: "strong" | "developing" | "needs_evidence";
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
         }[];
         education: {
             institution: string;
@@ -837,7 +903,7 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             isCurrent: boolean;
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             location?: string | null | undefined;
             endDate?: string | null | undefined;
         }[];
@@ -854,14 +920,14 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             techStack: string[];
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             repoUrl?: string | null | undefined;
             liveUrl?: string | null | undefined;
         }[];
         skills: {
             name: string;
             level: "strong" | "developing" | "needs_evidence";
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
         }[];
         education: {
             institution: string;
@@ -897,7 +963,7 @@ export declare const createResumeVersionSchema: z.ZodObject<{
             isCurrent: boolean;
             id: string;
             bullets: string[];
-            provenance: "provider" | "user" | "ai_inferred";
+            provenance: "provider" | "user" | "ai_inferred" | "document_import";
             location?: string | null | undefined;
             endDate?: string | null | undefined;
         }[];

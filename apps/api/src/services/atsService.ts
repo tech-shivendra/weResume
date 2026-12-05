@@ -9,8 +9,8 @@ const require = createRequire(import.meta.url);
 
 export async function extractPdfText(buffer: Buffer): Promise<string> {
   // pdf-parse/lib/pdf-parse.js avoids pdf-parse's index.js debug self-test
-  const pdfParse = require("pdf-parse/lib/pdf-parse.js") as (buf: Buffer) => Promise<{ text: string }>;
-  const data = await pdfParse(buffer);
+  const pdfParse = require("pdf-parse/lib/pdf-parse.js") as (buf: Buffer | Uint8Array) => Promise<{ text: string }>;
+  const data = await pdfParse(new Uint8Array(buffer));
   const clean = (data.text || "").trim();
   if (clean.length < 20) {
     throw new AppError(400, "Could not extract readable text from this PDF. Try a text-based PDF or select an existing weResume resume.");

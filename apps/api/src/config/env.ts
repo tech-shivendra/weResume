@@ -30,6 +30,13 @@ const envSchema = z.object({
   REDIS_URL: z.string().optional(),
   JOB_FEED_API_URL: z.string().optional(),
   JOB_FEED_API_KEY: z.string().optional(),
+  ADZUNA_APP_ID: z.string().optional(),
+  ADZUNA_APP_KEY: z.string().optional(),
+  ADZUNA_COUNTRY: z.string().default("in"),
+  GREENHOUSE_BOARDS: z.string().default("gitlab,figma,vercel,cloudflare,stripe,groww"),
+  LEVER_COMPANIES: z.string().default("includedhealth,palantir"),
+  JOB_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(5).max(1440).default(60),
+  ADMIN_EMAILS: z.string().optional(),
 });
 
 const parsed = envSchema.parse(process.env);
@@ -92,4 +99,14 @@ export const env = {
   redisUrl: parsed.REDIS_URL || "",
   jobFeedApiUrl: parsed.JOB_FEED_API_URL || "",
   jobFeedApiKey: parsed.JOB_FEED_API_KEY || "",
+  adzunaAppId: parsed.ADZUNA_APP_ID || "",
+  adzunaAppKey: parsed.ADZUNA_APP_KEY || "",
+  adzunaCountry: parsed.ADZUNA_COUNTRY.toLowerCase(),
+  greenhouseBoards: parsed.GREENHOUSE_BOARDS.split(",").map((s) => s.trim()).filter(Boolean),
+  leverCompanies: parsed.LEVER_COMPANIES.split(",").map((s) => s.trim()).filter(Boolean),
+  jobSyncIntervalMinutes: parsed.JOB_SYNC_INTERVAL_MINUTES,
+  adminEmails: (parsed.ADMIN_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
 };

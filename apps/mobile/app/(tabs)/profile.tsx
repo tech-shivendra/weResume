@@ -4,10 +4,11 @@ import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
+import { LinkedInProfileImportSection } from "../../src/components/LinkedInProfileImportSection";
 import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
-import { ApiError, getApiBaseUrl, novaApi } from "../../src/services/apiClient";
+import { ApiError, novaApi } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -222,11 +223,15 @@ export default function ProfileAndSettingsScreen() {
           </Pressable>
         </View>
 
-        {accounts.length === 0 ? (
-          <Text style={styles.mutedText}>No accounts connected yet. Tap + Add to connect platforms.</Text>
+        <LinkedInProfileImportSection />
+
+        {accounts.filter((acc) => acc.provider !== "linkedin").length === 0 ? (
+          <Text style={styles.mutedText}>No other accounts connected yet. Tap + Add to connect GitHub or coding profiles.</Text>
         ) : (
           <View style={styles.connectedRow}>
-            {accounts.map((acc) => (
+            {accounts
+              .filter((acc) => acc.provider !== "linkedin")
+              .map((acc) => (
               <Pressable
                 key={acc.id}
                 onPress={() => setSelectedAccount(acc)}
@@ -249,17 +254,17 @@ export default function ProfileAndSettingsScreen() {
       {/* Privacy and security matching Figma 2:154 */}
       <NovaCard>
         <Text style={styles.cardTitle}>Privacy and security</Text>
-        <Pressable onPress={() => setServerModalOpen(true)}>
-          <Text style={styles.privacyItem}>
-            API server ({getApiBaseUrl().replace("/api/v1", "")})
-          </Text>
-        </Pressable>
         <Pressable onPress={() => router.push("/profile-details")}>
           <Text style={styles.privacyItem}>Data permissions & provenance</Text>
         </Pressable>
         <Pressable onPress={handleDownloadData}>
           <Text style={styles.privacyItem}>Download my data (JSON)</Text>
         </Pressable>
+        {__DEV__ ? (
+          <Pressable onPress={() => setServerModalOpen(true)}>
+            <Text style={styles.mutedText}>Developer connection diagnostics</Text>
+          </Pressable>
+        ) : null}
         <Pressable onPress={handleDeleteAccountPrompt}>
           <Text style={styles.dangerItem}>Delete my account</Text>
         </Pressable>

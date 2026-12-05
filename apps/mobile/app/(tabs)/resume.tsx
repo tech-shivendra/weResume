@@ -1,8 +1,9 @@
+import { TARGET_ROLES } from "@nova/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
+import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
 import { ApiError, novaApi } from "../../src/services/apiClient";
@@ -12,6 +13,7 @@ export default function ResumeBuilderScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [selectedRole, setSelectedRole] = useState<string>("");
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState("");
   const [changeNote, setChangeNote] = useState("Updated summary & section details");
@@ -50,7 +52,9 @@ export default function ResumeBuilderScreen() {
     setErrorMsg(null);
     setSyncNotice(null);
     try {
-      const res = await novaApi.syncAndBuildResume();
+      const res = await novaApi.syncAndBuildResume(
+        selectedRole ? { targetRole: selectedRole, title: `${selectedRole} Resume` } : undefined,
+      );
       await refreshAll();
       if (res.syncedProviders && res.syncedProviders.length > 0) {
         setSyncNotice(`Synced ${res.syncedProviders.join(", ")} and built latest resume.`);
@@ -68,9 +72,10 @@ export default function ResumeBuilderScreen() {
     setErrorMsg(null);
     setSyncNotice(null);
     try {
+      const nextRole = selectedRole || resume.targetRole;
       const res = await novaApi.syncAndBuildResume({
-        title: resume.title,
-        targetRole: resume.targetRole,
+        title: `${nextRole} Resume`,
+        targetRole: nextRole,
       });
       await refreshAll();
       setSyncNotice(
@@ -203,6 +208,16 @@ export default function ResumeBuilderScreen() {
             <Text style={styles.cardTitle}>
               {resume.targetRole} · Version {String(activeVersion.versionNumber).padStart(2, "0")}
             </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {TARGET_ROLES.slice(0, 6).map((roleOption) => (
+                <FilterPill
+                  key={roleOption}
+                  label={roleOption}
+                  active={(selectedRole || resume.targetRole) === roleOption}
+                  onPress={() => setSelectedRole(roleOption)}
+                />
+              ))}
+            </View>
             {syncNotice ? <Text style={styles.syncNotice}>{syncNotice}</Text> : null}
             {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
             <PrimaryButton

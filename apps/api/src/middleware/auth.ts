@@ -119,3 +119,19 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     next(err);
   }
 }
+
+export async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (!req.auth?.userId) {
+    res.status(401).json({ error: "Authentication required." });
+    return;
+  }
+  const store = getStore();
+  const profile = await store.getProfile(req.auth.userId);
+  const emailLower = (req.auth.email ?? profile?.email ?? "").toLowerCase();
+  const isAdmin = profile?.role === "admin" || (emailLower ? env.adminEmails.includes(emailLower) : false);
+  if (!isAdmin) {
+    res.status(403).json({ error: "Administrator access required.", code: "ADMIN_REQUIRED" });
+    return;
+  }
+  next();
+}

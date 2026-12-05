@@ -19,12 +19,20 @@ export default function AiCareerAgentScreen() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [refreshingKb, setRefreshingKb] = useState(false);
+  const [kbExpanded, setKbExpanded] = useState(false);
+  const [goalsDraft, setGoalsDraft] = useState("");
   const [lastFailedText, setLastFailedText] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const profileQuery = useQuery({
     queryKey: ["career-profile"],
     queryFn: novaApi.getCareerProfile,
+  });
+
+  const aiContextQuery = useQuery({
+    queryKey: ["ai-context"],
+    queryFn: novaApi.getAiContext,
   });
 
   const convsQuery = useQuery({
@@ -89,7 +97,30 @@ export default function AiCareerAgentScreen() {
     await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
   }
 
+  async function handleRefreshKnowledgeBase() {
+    setRefreshingKb(true);
+    try {
+      await novaApi.refreshAiContext();
+      await queryClient.invalidateQueries({ queryKey: ["ai-context"] });
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Could not refresh AI knowledge base.");
+    } finally {
+      setRefreshingKb(false);
+    }
+  }
+
+  async function handleSaveLearningGoals() {
+    const goals = goalsDraft
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await novaApi.updateAiContext({ learningGoals: goals });
+    await queryClient.invalidateQueries({ queryKey: ["ai-context"] });
+    setGoalsDraft("");
+  }
+
   const unified = profileQuery.data;
+  const kbCtx = aiContextQuery.data;
   const connectedList = ((unified?.connectedAccounts as Array<Record<string, any>>) ?? [])
     .filter((a) => a.status === "connected")
     .map((a) => a.provider);
@@ -100,7 +131,7 @@ export default function AiCareerAgentScreen() {
       <View style={styles.rowBetween}>
         <View style={styles.flex}>
           <NovaHeadline>Career Copilot</NovaHeadline>
-          <NovaSubtitle>Your profile-aware career assistant.</NovaSubtitle>
+          <NovaSubtitle>RAG-grounded assistant using your verified career context.</NovaSubtitle>
         </View>
         <View style={styles.headerActions}>
           <Pressable onPress={() => void handleNewChat()}>
@@ -114,17 +145,53 @@ export default function AiCareerAgentScreen() {
         </View>
       </View>
 
-      {/* Context indicator card matching Figma 2:117 */}
+      {/* Persistent Knowledge Base Context Card matching Figma 2:117 */}
       <NovaCard>
-        <NovaEyebrow>ACTIVE CONTEXT</NovaEyebrow>
+        <View style={styles.rowBetween}>
+          <NovaEyebrow>ACTIVE RAG KNOWLEDGE BASE</NovaEyebrow>
+          <View style={styles.headerActions}>
+            <Pressable onPress={() => void handleRefreshKnowledgeBase()}>
+              <Text style={styles.accentLink}>{refreshingKb ? "Indexing..." : "Refresh KB"}</Text>
+            </Pressable>
+            <Pressable onPress={() => setKbExpanded((v) => !v)}>
+              <Text style={styles.mutedLink}>{kbExpanded ? "Hide" : "Inspect"}</Text>
+            </Pressable>
+          </View>
+        </View>
         <Text style={styles.contextMain}>
           {unified?.preferences?.targetRole ?? "Target role"} · {unified?.preferences?.experienceLevel ?? "Profile"} ·{" "}
           {connectedList.length > 0 ? `${connectedList.join(", ")} connected` : "No external sync yet"}
         </Text>
         <Text style={styles.mutedText}>
-          {unified?.skills?.length ?? 0} skills · {unified?.projects?.length ?? 0} projects · Readiness{" "}
-          {unified?.careerProfile?.readinessScore ?? 0}/100
+          {unified?.skills?.length ?? 0} skills · {unified?.projects?.length ?? 0} projects ·{" "}
+          {kbCtx ? `${kbCtx.indexedNodesCount} indexed knowledge nodes` : `Readiness ${unified?.careerProfile?.readinessScore ?? 0}/100`}
         </Text>
+
+        {kbExpanded && kbCtx?.snapshot?.contextJson?.careerProfile ? (
+          <View style={styles.kbInspector}>
+            <Text style={styles.kbLine}>
+              Primary skills: {(kbCtx.snapshot.contextJson.careerProfile.primarySkills ?? []).join(", ") || "None verified yet"}
+            </Text>
+            <Text style={styles.kbLine}>
+              Projects indexed: {(kbCtx.snapshot.contextJson.careerProfile.projects ?? []).slice(0, 4).join(", ") || "None yet"}
+            </Text>
+            <Text style={styles.kbLine}>
+              Development areas: {(kbCtx.snapshot.contextJson.careerProfile.developmentAreas ?? []).slice(0, 2).join("; ") || "Up to date"}
+            </Text>
+            <TextInput
+              value={goalsDraft}
+              onChangeText={setGoalsDraft}
+              placeholder={`Learning goals (current: ${(kbCtx.snapshot.contextJson.careerProfile.learningGoals ?? []).join(", ") || "none"})`}
+              placeholderTextColor={novaColors.textMuted}
+              style={styles.input}
+            />
+            {goalsDraft.trim() ? (
+              <Pressable onPress={() => void handleSaveLearningGoals()}>
+                <Text style={styles.accentLink}>Save learning goals to AI context</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </NovaCard>
 
       {/* Messages */}
@@ -195,6 +262,8 @@ const styles = StyleSheet.create({
   mutedText: { fontFamily: novaFonts.regular, fontSize: 10.5, color: novaColors.textSecondary },
   userMsg: { fontFamily: novaFonts.semiBold, fontSize: 13, color: novaColors.textPrimary },
   aiMsg: { fontFamily: novaFonts.regular, fontSize: 12.5, lineHeight: 19, color: novaColors.textPrimary },
+  kbInspector: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: novaColors.borderSubtle, gap: 6 },
+  kbLine: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textPrimary, lineHeight: 16 },
   evidenceText: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   input: {

@@ -4,7 +4,7 @@ import { getUnifiedProfile } from "./profileService.js";
 
 export async function exportUserData(userId: string) {
   const store = getStore();
-  const [unified, resumes, atsAnalyses, roadmaps, conversations, savedJobIds, syncJobs] =
+  const [unified, resumes, atsAnalyses, roadmaps, conversations, savedJobIds, syncJobs, profileImportJobs] =
     await Promise.all([
       getUnifiedProfile(userId),
       store.listResumes(userId),
@@ -13,6 +13,7 @@ export async function exportUserData(userId: string) {
       store.listAiConversations(userId),
       store.listSavedJobIds(userId),
       store.listSyncJobs(userId, 100),
+      store.listProfileImportJobs(userId, 100),
     ]);
 
   const resumeVersions = [];
@@ -26,6 +27,14 @@ export async function exportUserData(userId: string) {
     if (full) aiThreads.push(full);
   }
 
+  const sanitizedImports = await Promise.all(
+    profileImportJobs.map(async (job) => ({
+      ...job,
+      transientInputText: null,
+      records: await store.listProfileImportRecords(userId, job.id),
+    })),
+  );
+
   return {
     exportedAt: new Date().toISOString(),
     schemaVersion: "nova-export-v1",
@@ -37,6 +46,7 @@ export async function exportUserData(userId: string) {
     aiConversations: aiThreads,
     savedJobIds,
     syncJobs,
+    profileImportJobs: sanitizedImports,
   };
 }
 

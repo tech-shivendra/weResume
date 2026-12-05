@@ -1,13 +1,80 @@
 import { Router } from "express";
 import { z } from "zod";
-import { sendAgentMessageSchema } from "@nova/shared";
+import { sendAgentMessageSchema, updateCareerContextSchema } from "@nova/shared";
 import { getStore } from "../../db/index.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError, validateBody } from "../../middleware/validate.js";
 import { sendAgentMessage } from "../../services/aiService.js";
+import { ingestUserCareerKnowledge } from "../../services/knowledgeBaseService.js";
 
 const router = Router();
 router.use(requireAuth);
+
+router.get("/context", async (req, res, next) => {
+  try {
+    const store = getStore();
+    let snapshot = await store.getCareerContextSnapshot(req.auth!.userId);
+    if (!snapshot) {
+      const ingested = await ingestUserCareerKnowledge(req.auth!.userId);
+      snapshot = ingested.snapshot;
+    }
+    const nodes = await store.listKnowledgeNodes(req.auth!.userId);
+    res.json({
+      snapshot,
+      indexedNodesCount: nodes.length,
+      sources: Array.from(new Set(nodes.map((n) => n.sourcePlatform))),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/context/refresh", async (req, res, next) => {
+  try {
+    const result = await ingestUserCareerKnowledge(req.auth!.userId);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/context", validateBody(updateCareerContextSchema), async (req, res, next) => {
+  try {
+    const store = getStore();
+    const body = req.body as z.infer<typeof updateCareerContextSchema>;
+    let snapshot = await store.getCareerContextSnapshot(req.auth!.userId);
+    if (!snapshot) {
+      snapshot = (await ingestUserCareerKnowledge(req.auth!.userId)).snapshot;
+    }
+    const nextDoc = {
+      careerProfile: {
+        ...snapshot.contextJson.careerProfile,
+        ...(body.careerInterests ? { careerInterests: body.careerInterests } : {}),
+        ...(body.learningGoals ? { learningGoals: body.learningGoals } : {}),
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    const updated = await store.upsertCareerContextSnapshot(req.auth!.userId, {
+      contextJson: nextDoc,
+      userNotes: body.userNotes !== undefined ? body.userNotes : snapshot.userNotes,
+      refreshedAt: nextDoc.updatedAt,
+    });
+    res.json({ snapshot: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/knowledge", async (req, res, next) => {
+  try {
+    const nodes = await getStore().listKnowledgeNodes(req.auth!.userId);
+    res.json({
+      nodes: nodes.map(({ embedding: _emb, ...rest }) => rest),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/conversations", async (req, res, next) => {
   try {

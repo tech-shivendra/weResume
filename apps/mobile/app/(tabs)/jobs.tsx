@@ -9,11 +9,41 @@ import { NovaScreen } from "../../src/components/NovaScreen";
 import { ApiError, novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
+const SOURCE_LABELS: Record<string, string> = {
+  adzuna: "Adzuna",
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  remotive: "Remotive",
+  user_submitted: "Added by you",
+};
+
+function formatSalaryBadge(job: Record<string, any>): string | null {
+  const min = typeof job.salaryMin === "number" ? job.salaryMin : null;
+  const max = typeof job.salaryMax === "number" ? job.salaryMax : null;
+  if (!min && !max) return null;
+  const currency = job.currency === "INR" ? "₹" : job.currency === "EUR" ? "€" : job.currency === "GBP" ? "£" : "$";
+  const fmt = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+  if (min && max && min !== max) return `${currency}${fmt(min)}–${currency}${fmt(max)}`;
+  return `${currency}${fmt(min ?? max ?? 0)}`;
+}
+
+function formatPostedDate(raw?: string | null): string | null {
+  if (!raw) return null;
+  const ts = Date.parse(raw);
+  if (Number.isNaN(ts)) return null;
+  const days = Math.max(0, Math.floor((Date.now() - ts) / 86_400_000));
+  if (days === 0) return "Today";
+  if (days === 1) return "1d ago";
+  if (days < 30) return `${days}d ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
 export default function JobsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [activeFilter, setActiveFilter] = useState<"all" | "remote" | "internship" | "saved">("all");
+  const [activeFilter, setActiveFilter] = useState<"all" | "remote" | "internship" | "entry_level" | "saved">("all");
+  const [refreshingFeed, setRefreshingFeed] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
@@ -24,19 +54,31 @@ export default function JobsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { data, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ["jobs", search, activeFilter],
     queryFn: () =>
       novaApi.getJobs({
         q: search.trim() || undefined,
         workMode: activeFilter === "remote" ? "remote" : undefined,
         employmentType: activeFilter === "internship" ? "internship" : undefined,
+        entryLevel: activeFilter === "entry_level",
+        savedOnly: activeFilter === "saved",
       }),
   });
 
   async function handleToggleSave(jobId: string, currentlySaved: boolean) {
     await novaApi.toggleSaveJob(jobId, !currentlySaved);
     await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+  }
+
+  async function handleRefreshLiveFeed() {
+    setRefreshingFeed(true);
+    try {
+      await novaApi.refreshJobs(search.trim() || undefined);
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    } finally {
+      setRefreshingFeed(false);
+    }
   }
 
   async function handleSubmitJob() {
@@ -75,11 +117,12 @@ export default function JobsScreen() {
 
   const allJobs = (data?.jobs as Array<Record<string, any>>) ?? [];
   const jobs = activeFilter === "saved" ? allJobs.filter((j) => j.isSaved) : allJobs;
+  const meta = (data?.meta as Record<string, any> | undefined) ?? undefined;
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+    <NovaScreen refreshing={isRefetching || refreshingFeed} onRefresh={() => void handleRefreshLiveFeed()}>
       <NovaHeadline>Find your next role</NovaHeadline>
-      <NovaSubtitle>Opportunities aligned to your verified skills.</NovaSubtitle>
+      <NovaSubtitle>Verified openings matched to your skills and projects.</NovaSubtitle>
 
       {/* Search & filters card matching Figma 2:85 */}
       <NovaCard>
@@ -94,66 +137,95 @@ export default function JobsScreen() {
           <FilterPill label="For you" active={activeFilter === "all"} onPress={() => setActiveFilter("all")} />
           <FilterPill label="Remote" active={activeFilter === "remote"} onPress={() => setActiveFilter("remote")} />
           <FilterPill label="Internship" active={activeFilter === "internship"} onPress={() => setActiveFilter("internship")} />
+          <FilterPill label="Entry-Level" active={activeFilter === "entry_level"} onPress={() => setActiveFilter("entry_level")} />
           <FilterPill label="Saved" active={activeFilter === "saved"} onPress={() => setActiveFilter("saved")} />
         </View>
       </NovaCard>
 
       <View style={styles.rowBetween}>
-        <Text style={styles.sectionTitle}>Recommended for you</Text>
-        <Pressable onPress={() => setAddOpen(true)}>
-          <Text style={styles.accentLink}>+ Add job</Text>
-        </Pressable>
+        <Text style={styles.sectionTitle}>Live Openings ({jobs.length})</Text>
+        <View style={styles.filterRow}>
+          <Pressable onPress={() => void handleRefreshLiveFeed()} disabled={refreshingFeed}>
+            <Text style={styles.accentLink}>{refreshingFeed ? "Syncing..." : "Refresh"}</Text>
+          </Pressable>
+          <Pressable onPress={() => setAddOpen(true)}>
+            <Text style={styles.accentLink}>+ Add job</Text>
+          </Pressable>
+        </View>
       </View>
 
       {isLoading ? (
         <ActivityIndicator color={novaColors.accent} />
+      ) : error ? (
+        <NovaCard>
+          <Text style={styles.jobTitle}>Unable to load live jobs</Text>
+          <Text style={styles.mutedText}>
+            {error instanceof Error ? error.message : "Job provider feed is temporarily unreachable."}
+          </Text>
+          <View style={styles.btnRow}>
+            <SecondaryButton title="Retry" onPress={() => void refetch()} />
+            <SecondaryButton title="Add job URL" onPress={() => setAddOpen(true)} />
+          </View>
+        </NovaCard>
       ) : jobs.length === 0 ? (
         <NovaCard>
-          <Text style={styles.jobTitle}>No matching jobs yet</Text>
+          <Text style={styles.jobTitle}>No live openings matched</Text>
           <Text style={styles.mutedText}>
-            Add a real job posting link or description to score alignment and track skill gaps.
+            {meta?.emptyReason || "Try clearing filters, refreshing the live feed, or adding a specific job description to score ATS match."}
           </Text>
-          <SecondaryButton title="Add job description" onPress={() => setAddOpen(true)} />
+          <View style={styles.btnRow}>
+            <SecondaryButton title="Refresh live feed" onPress={() => void handleRefreshLiveFeed()} />
+            <SecondaryButton title="Add job description" onPress={() => setAddOpen(true)} />
+          </View>
         </NovaCard>
       ) : (
-        jobs.map((job) => (
-          <NovaCard key={job.id}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.matchText}>{job.matchScore}% MATCH</Text>
-              <Pressable onPress={() => void handleToggleSave(job.id, job.isSaved)}>
-                <Text style={styles.accentLink}>{job.isSaved ? "Saved ♥" : "Save ♡"}</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.jobTitle}>{job.title}</Text>
-            <Text style={styles.mutedText}>
-              {`${job.company}  ·  ${job.location}`}
-              {job.isIllustrativeSample ? "  ·  Dev Sample" : ""}
-            </Text>
-            <Text style={styles.skillsText}>
-              {(job.requiredSkills as string[]).join(" · ") || "General role skills"}
-            </Text>
-            {job.missingSkills?.length ? (
-              <Text style={styles.mutedText}>Gap: {(job.missingSkills as string[]).slice(0, 3).join(", ")}</Text>
-            ) : null}
-            <View style={styles.btnRow}>
-              <SecondaryButton
-                title="ATS match"
-                onPress={() =>
-                  router.push({
-                    pathname: "/ats",
-                    params: { title: job.title, jd: job.description },
-                  })
-                }
-              />
-              {job.applyUrl ? (
-                <SecondaryButton
-                  title="Open listing ↗"
-                  onPress={() => void WebBrowser.openBrowserAsync(job.applyUrl)}
-                />
+        jobs.map((job) => {
+          const sourceLabel = SOURCE_LABELS[String(job.source ?? "")] ?? (job.source ? String(job.source) : "Verified Feed");
+          const salaryBadge = formatSalaryBadge(job);
+          const postedLabel = formatPostedDate(job.postedAt ?? job.createdAt);
+          return (
+            <NovaCard key={job.id}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.matchText}>
+                  {job.matchScore}% MATCH · {sourceLabel.toUpperCase()}
+                </Text>
+                <Pressable onPress={() => void handleToggleSave(job.id, job.isSaved)}>
+                  <Text style={styles.accentLink}>{job.isSaved ? "Saved ♥" : "Save ♡"}</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.jobTitle}>{job.title}</Text>
+              <Text style={styles.mutedText}>
+                {[job.company, job.location, postedLabel, salaryBadge].filter(Boolean).join("  ·  ")}
+              </Text>
+              <Text style={styles.skillsText}>
+                {(job.requiredSkills as string[]).join(" · ") || "General role skills"}
+              </Text>
+              {Array.isArray(job.matchReasons) && job.matchReasons[0] ? (
+                <Text style={styles.mutedText}>{String(job.matchReasons[0])}</Text>
               ) : null}
-            </View>
-          </NovaCard>
-        ))
+              {job.missingSkills?.length ? (
+                <Text style={styles.mutedText}>Gap: {(job.missingSkills as string[]).slice(0, 3).join(", ")}</Text>
+              ) : null}
+              <View style={styles.btnRow}>
+                <SecondaryButton
+                  title="ATS match"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/ats",
+                      params: { title: job.title, jd: job.description },
+                    })
+                  }
+                />
+                {job.applyUrl ? (
+                  <SecondaryButton
+                    title="Apply ↗"
+                    onPress={() => void WebBrowser.openBrowserAsync(String(job.applyUrl))}
+                  />
+                ) : null}
+              </View>
+            </NovaCard>
+          );
+        })
       )}
 
       <Text style={styles.disclaimer}>{data?.disclaimer}</Text>

@@ -72,7 +72,13 @@ export class VerifiedUrlPlatformConnector implements PlatformConnector {
     const hasStats = Boolean(
       input.manualStats &&
         (input.manualStats.solvedCount !== undefined ||
+          input.manualStats.easySolved !== undefined ||
+          input.manualStats.mediumSolved !== undefined ||
+          input.manualStats.hardSolved !== undefined ||
           input.manualStats.rating !== undefined ||
+          input.manualStats.ranking !== undefined ||
+          input.manualStats.contestParticipation !== undefined ||
+          (Array.isArray(input.manualStats.recentActivity) && input.manualStats.recentActivity.length > 0) ||
           (Array.isArray(input.manualStats.certificates) && input.manualStats.certificates.length > 0) ||
           (Array.isArray(input.manualStats.competitions) && input.manualStats.competitions.length > 0)),
     );
@@ -122,10 +128,30 @@ export class VerifiedUrlPlatformConnector implements PlatformConnector {
     rawActivities: Record<string, unknown>,
   ): Promise<NormalizedSyncBundle> {
     const sourceUrl = account.usernameOrUrl ?? "";
-    const solvedCount = typeof rawActivities.solvedCount === "number" ? rawActivities.solvedCount : undefined;
-    const rating = typeof rawActivities.rating === "number" ? rawActivities.rating : undefined;
-    const rankOrTier = typeof rawActivities.rankOrTier === "string" ? rawActivities.rankOrTier : undefined;
+    const easySolved = typeof rawActivities.easySolved === "number" ? rawActivities.easySolved : null;
+    const mediumSolved = typeof rawActivities.mediumSolved === "number" ? rawActivities.mediumSolved : null;
+    const hardSolved = typeof rawActivities.hardSolved === "number" ? rawActivities.hardSolved : null;
+    const computedSplitTotal =
+      easySolved !== null || mediumSolved !== null || hardSolved !== null
+        ? (easySolved ?? 0) + (mediumSolved ?? 0) + (hardSolved ?? 0)
+        : null;
+    const solvedCount =
+      typeof rawActivities.solvedCount === "number" ? rawActivities.solvedCount : computedSplitTotal;
+    const rating = typeof rawActivities.rating === "number" ? rawActivities.rating : null;
+    const contestParticipation =
+      typeof rawActivities.contestParticipation === "number" ? rawActivities.contestParticipation : null;
+    const ranking = typeof rawActivities.ranking === "number" ? rawActivities.ranking : null;
+    const rankOrTier = typeof rawActivities.rankOrTier === "string" ? rawActivities.rankOrTier : null;
+    const recentActivity = Array.isArray(rawActivities.recentActivity) ? rawActivities.recentActivity : [];
     const badges = Array.isArray(rawActivities.badges) ? (rawActivities.badges as string[]) : [];
+    const unavailableFields: string[] = [];
+    if (solvedCount === null) unavailableFields.push("totalSolved");
+    if (easySolved === null) unavailableFields.push("easySolved");
+    if (mediumSolved === null) unavailableFields.push("mediumSolved");
+    if (hardSolved === null) unavailableFields.push("hardSolved");
+    if (rating === null) unavailableFields.push("contestRating");
+    if (ranking === null) unavailableFields.push("ranking");
+
     const certificates = Array.isArray(rawActivities.certificates)
       ? (rawActivities.certificates as Array<{ title: string; url?: string }>)
       : [];
@@ -155,7 +181,7 @@ export class VerifiedUrlPlatformConnector implements PlatformConnector {
     ];
 
     const skills: NormalizedSyncBundle["skills"] = [];
-    if (solvedCount && solvedCount > 0) {
+    if (solvedCount !== null && solvedCount > 0) {
       skills.push({
         name: "Data Structures",
         level: solvedCount >= 100 ? "strong" : "developing",
@@ -165,23 +191,39 @@ export class VerifiedUrlPlatformConnector implements PlatformConnector {
       });
     }
 
+    const hasAnyMetric =
+      solvedCount !== null ||
+      rating !== null ||
+      ranking !== null ||
+      contestParticipation !== null ||
+      rankOrTier !== null ||
+      badges.length > 0 ||
+      recentActivity.length > 0;
+
     return {
       projects: [],
       skills,
-      codingStats:
-        solvedCount !== undefined || rating !== undefined || rankOrTier || badges.length > 0
-          ? {
-              handle: sourceUrl,
-              sourceUrl,
-              metrics: {
-                ...(solvedCount !== undefined ? { solvedProblems: solvedCount } : {}),
-                ...(rating !== undefined ? { rating } : {}),
-                ...(rankOrTier ? { rankOrTier } : {}),
-                ...(badges.length > 0 ? { badges } : {}),
-                selfReported: true,
-              },
-            }
-          : undefined,
+      codingStats: hasAnyMetric
+        ? {
+            handle: sourceUrl,
+            sourceUrl,
+            metrics: {
+              ...(solvedCount !== null ? { solvedProblems: solvedCount } : {}),
+              ...(easySolved !== null ? { easySolved } : {}),
+              ...(mediumSolved !== null ? { mediumSolved } : {}),
+              ...(hardSolved !== null ? { hardSolved } : {}),
+              ...(rating !== null ? { rating } : {}),
+              ...(contestParticipation !== null ? { contestParticipation } : {}),
+              ...(ranking !== null ? { ranking } : {}),
+              ...(rankOrTier ? { rankOrTier } : {}),
+              ...(recentActivity.length > 0 ? { recentActivity } : {}),
+              ...(badges.length > 0 ? { badges } : {}),
+              unavailableFields,
+              sourceMethod: rawActivities.sourceMethod ?? "user_confirmed",
+              selfReported: true,
+            },
+          }
+        : undefined,
       achievements,
     };
   }

@@ -8,7 +8,7 @@ import {
   type ScoringProfileInput,
 } from "@nova/shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mapSupabaseProfileRow, resolveAuthedSupabaseContext } from "./supabase";
+import { getMobileSupabaseClient, mapSupabaseProfileRow, resolveAuthedSupabaseContext } from "./supabase";
 
 const DEFAULT_SECTION_ORDER = ["summary", "experience", "projects", "skills", "education", "achievements"];
 
@@ -111,34 +111,235 @@ const PLATFORM_DESCRIPTORS: Record<string, Record<string, unknown>> = {
   },
 };
 
-const DEV_SAMPLE_JOBS = [
-  {
-    id: "dev-sample-1",
-    sourceType: "dev_sample",
-    title: "Frontend Developer Intern",
-    company: "Sample Tech Studio (Dev Preview)",
-    location: "Bengaluru / Remote",
-    workMode: "remote",
-    employmentType: "internship",
-    requiredSkills: ["React", "TypeScript", "REST APIs", "Testing"],
-    description:
-      "Sample development listing for testing Job Discovery & ATS matching. Build accessible React & TypeScript views and write unit tests.",
-    applyUrl: null,
-  },
-  {
-    id: "dev-sample-2",
-    sourceType: "dev_sample",
-    title: "Junior Software Engineer",
-    company: "Sample Labs (Dev Preview)",
-    location: "Hyderabad",
-    workMode: "hybrid",
-    employmentType: "full_time",
-    requiredSkills: ["TypeScript", "Node.js", "SQL", "Git"],
-    description:
-      "Sample development listing. Work across APIs and PostgreSQL schemas with automated testing.",
-    applyUrl: null,
-  },
+const PUBLIC_FEED_TECH_SKILLS = [
+  "TypeScript",
+  "JavaScript",
+  "Python",
+  "Java",
+  "Kotlin",
+  "Swift",
+  "Go",
+  "Rust",
+  "React",
+  "React Native",
+  "Next.js",
+  "Node.js",
+  "PostgreSQL",
+  "SQL",
+  "GraphQL",
+  "Docker",
+  "Kubernetes",
+  "AWS",
+  "Git",
+  "Android",
+  "iOS",
+  "Figma",
 ];
+
+function stripJobHtml(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) =>
+      ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " }[m] ?? " "),
+    )
+    .replace(/<\/(p|div|li|h[1-6]|br)\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 6000);
+}
+
+function extractJobSkills(title: string, description: string, tags: string[] = []): string[] {
+  const found = new Set<string>();
+  for (const t of tags) {
+    const clean = t.trim();
+    if (clean.length >= 2 && clean.length <= 40) found.add(clean);
+  }
+  const text = `${title} ${description}`;
+  for (const skill of PUBLIC_FEED_TECH_SKILLS) {
+    const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i").test(text)) {
+      found.add(skill);
+    }
+  }
+  return found.size > 0 ? [...found].slice(0, 12) : ["Software Engineering"];
+}
+
+const publicLiveJobsCache = {
+  fetchedAt: 0,
+  jobs: [] as Array<Record<string, any>>,
+  providers: [] as Array<{ provider: string; ok: boolean; fetchedCount: number; error: string | null }>,
+};
+
+async function fetchPublicLiveJobsFallback(force = false) {
+  if (!force && publicLiveJobsCache.jobs.length > 0 && Date.now() - publicLiveJobsCache.fetchedAt < 10 * 60 * 1000) {
+    return publicLiveJobsCache;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  const providers: Array<{ provider: string; ok: boolean; fetchedCount: number; error: string | null }> = [];
+  const collected: Array<Record<string, any>> = [];
+
+  try {
+    const [remotiveRes, ghFigmaRes, ghVercelRes, leverPlaidRes] = await Promise.allSettled([
+      fetch("https://remotive.com/api/remote-jobs?category=software-dev&limit=30", {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      }),
+      fetch("https://boards-api.greenhouse.io/v1/boards/figma/jobs?content=true", {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      }),
+      fetch("https://boards-api.greenhouse.io/v1/boards/vercel/jobs?content=true", {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      }),
+      fetch("https://api.lever.co/v0/postings/includedhealth?mode=json", {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      }),
+    ]);
+
+    if (remotiveRes.status === "fulfilled" && remotiveRes.value.ok) {
+      const payload = (await remotiveRes.value.json()) as { jobs?: Array<Record<string, any>> };
+      const rows = (payload.jobs ?? []).slice(0, 25);
+      for (const r of rows) {
+        if (!r.id || !r.title || !r.url) continue;
+        const desc = stripJobHtml(r.description) || String(r.title);
+        const empRaw = String(r.job_type ?? "").toLowerCase();
+        collected.push({
+          id: `remotive-${String(r.id)}`,
+          externalId: `remotive-${String(r.id)}`,
+          userId: null,
+          sourceType: "authorized_api",
+          source: "remotive",
+          title: String(r.title),
+          company: String(r.company_name ?? "Remote Employer"),
+          location: String(r.candidate_required_location ?? "Remote"),
+          remoteType: "remote",
+          workMode: "remote",
+          employmentType: empRaw.includes("intern")
+            ? "internship"
+            : empRaw.includes("part")
+              ? "part_time"
+              : empRaw.includes("contract")
+                ? "contract"
+                : "full_time",
+          requiredSkills: extractJobSkills(String(r.title), desc, Array.isArray(r.tags) ? r.tags : []),
+          description: desc,
+          salaryMin: null,
+          salaryMax: null,
+          currency: null,
+          postedAt: String(r.publication_date ?? new Date().toISOString()),
+          sourceUrl: String(r.url),
+          applyUrl: String(r.url),
+          isVerified: true,
+          createdAt: String(r.publication_date ?? new Date().toISOString()),
+        });
+      }
+      providers.push({ provider: "remotive", ok: true, fetchedCount: rows.length, error: null });
+    } else {
+      providers.push({
+        provider: "remotive",
+        ok: false,
+        fetchedCount: 0,
+        error: remotiveRes.status === "rejected" ? String(remotiveRes.reason) : `HTTP ${remotiveRes.value.status}`,
+      });
+    }
+
+    let ghCount = 0;
+    for (const [boardName, res] of [
+      ["Figma", ghFigmaRes],
+      ["Vercel", ghVercelRes],
+    ] as const) {
+      if (res.status === "fulfilled" && res.value.ok) {
+        const data = (await res.value.json()) as { jobs?: Array<Record<string, any>> };
+        const items = (data.jobs ?? [])
+          .filter((j) => /\b(engineer|developer|software|frontend|backend|mobile|intern|data|ai|ml)\b/i.test(String(j.title ?? "")))
+          .slice(0, 10);
+        for (const item of items) {
+          if (!item.id || !item.title || !item.absolute_url) continue;
+          const desc = stripJobHtml(item.content) || String(item.title);
+          const loc = String(item.location?.name ?? "See listing");
+          const isRemote = /\bremote\b/i.test(`${loc} ${item.title}`);
+          const empType = /\bintern/i.test(String(item.title)) ? "internship" : "full_time";
+          collected.push({
+            id: `gh-${boardName.toLowerCase()}-${String(item.id)}`,
+            externalId: `gh-${boardName.toLowerCase()}-${String(item.id)}`,
+            userId: null,
+            sourceType: "authorized_api",
+            source: "greenhouse",
+            title: String(item.title),
+            company: boardName,
+            location: loc,
+            remoteType: isRemote ? "remote" : "hybrid",
+            workMode: isRemote ? "remote" : "hybrid",
+            employmentType: empType,
+            requiredSkills: extractJobSkills(String(item.title), desc),
+            description: desc,
+            salaryMin: null,
+            salaryMax: null,
+            currency: null,
+            postedAt: String(item.first_published ?? item.updated_at ?? new Date().toISOString()),
+            sourceUrl: String(item.absolute_url),
+            applyUrl: String(item.absolute_url),
+            isVerified: true,
+            createdAt: String(item.updated_at ?? new Date().toISOString()),
+          });
+          ghCount += 1;
+        }
+      }
+    }
+    providers.push({ provider: "greenhouse", ok: ghCount > 0, fetchedCount: ghCount, error: ghCount > 0 ? null : "Unavailable" });
+
+    let leverCount = 0;
+    if (leverPlaidRes.status === "fulfilled" && leverPlaidRes.value.ok) {
+      const items = (await leverPlaidRes.value.json()) as Array<Record<string, any>>;
+      if (Array.isArray(items)) {
+        for (const item of items.slice(0, 10)) {
+          const url = item.applyUrl || item.hostedUrl;
+          if (!item.id || !item.text || !url) continue;
+          const desc = stripJobHtml(item.descriptionPlain || item.description) || String(item.text);
+          const loc = String(item.categories?.location ?? "See listing");
+          const isRemote = /\bremote\b/i.test(`${loc} ${item.workplaceType ?? ""}`);
+          collected.push({
+            id: `lever-includedhealth-${String(item.id)}`,
+            externalId: `lever-includedhealth-${String(item.id)}`,
+            userId: null,
+            sourceType: "authorized_api",
+            source: "lever",
+            title: String(item.text),
+            company: "Included Health",
+            location: loc,
+            remoteType: isRemote ? "remote" : "hybrid",
+            workMode: isRemote ? "remote" : "hybrid",
+            employmentType: /\bintern/i.test(String(item.text)) ? "internship" : "full_time",
+            requiredSkills: extractJobSkills(String(item.text), desc),
+            description: desc,
+            salaryMin: null,
+            salaryMax: null,
+            currency: null,
+            postedAt: item.createdAt ? new Date(Number(item.createdAt)).toISOString() : new Date().toISOString(),
+            sourceUrl: String(url),
+            applyUrl: String(url),
+            isVerified: true,
+            createdAt: new Date().toISOString(),
+          });
+          leverCount += 1;
+        }
+      }
+    }
+    providers.push({ provider: "lever", ok: leverCount > 0, fetchedCount: leverCount, error: leverCount > 0 ? null : "Unavailable" });
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  publicLiveJobsCache.fetchedAt = Date.now();
+  publicLiveJobsCache.jobs = collected;
+  publicLiveJobsCache.providers = providers;
+  return publicLiveJobsCache;
+}
 
 function mapPrefs(row: Record<string, any> | null) {
   return {
@@ -904,7 +1105,80 @@ export async function handleSupabaseCloudFallback<T>(
       ...desc,
       account: byProvider.get(desc.provider) ?? null,
     }));
-    return { integrations } as T;
+    const comingSoon = [
+      { provider: "figma", displayName: "Figma", shortCode: "FG", badgeColor: "#1e1e1e", badgeTextColor: "#ffffff" },
+      { provider: "google_drive", displayName: "Google Drive", shortCode: "GD", badgeColor: "#1a73e8", badgeTextColor: "#ffffff" },
+      { provider: "kaggle", displayName: "Kaggle", shortCode: "KG", badgeColor: "#20beff", badgeTextColor: "#17202a" },
+      { provider: "gitlab", displayName: "GitLab", shortCode: "GL", badgeColor: "#fc6d26", badgeTextColor: "#ffffff" },
+      { provider: "stackoverflow", displayName: "Stack Overflow", shortCode: "SO", badgeColor: "#f48024", badgeTextColor: "#ffffff" },
+    ];
+    return { integrations, comingSoon } as T;
+  }
+
+  if (pathname === "/github/repositories" && method === "GET") {
+    const [{ data: repos }, { data: acc }] = await Promise.all([
+      client.from("github_repositories").select("*").eq("user_id", userId).order("stars", { ascending: false }),
+      client.from("connected_accounts").select("*").eq("user_id", userId).eq("provider", "github").maybeSingle(),
+    ]);
+    const mapped = (repos ?? []).map((r: Record<string, any>) => ({
+      id: r.id,
+      externalId: r.external_id,
+      fullName: r.full_name,
+      name: r.name,
+      description: r.description,
+      htmlUrl: r.html_url,
+      homepage: r.homepage,
+      visibility: r.visibility,
+      primaryLanguage: r.primary_language,
+      topics: r.topics ?? [],
+      stars: r.stars ?? 0,
+      userRole: r.user_role ?? "owner",
+      includedInProfile: r.included_in_profile ?? true,
+      includedInResume: r.included_in_resume ?? false,
+      analysisReport: r.analysis_report ?? null,
+    }));
+    return {
+      connected: Boolean(acc && acc.status === "connected"),
+      account: acc ? mapAccount(acc) : null,
+      dashboard: {
+        totalRepositories: mapped.length,
+        publicRepositories: mapped.filter((r: Record<string, any>) => r.visibility === "public").length,
+        privateRepositories: mapped.filter((r: Record<string, any>) => r.visibility === "private").length,
+        projectsAnalyzed: mapped.filter((r: Record<string, any>) => Boolean(r.analysisReport)).length,
+        technologiesDiscovered: [],
+      },
+      repositories: mapped,
+    } as T;
+  }
+
+  if (pathname === "/ai/context" && method === "GET") {
+    const [{ data: snap }, bundle] = await Promise.all([
+      client.from("career_context_snapshots").select("*").eq("user_id", userId).maybeSingle(),
+      fetchUnifiedBundle(client, userId, email),
+    ]);
+    return {
+      snapshot: snap
+        ? {
+            contextJson: snap.context_json,
+            userNotes: snap.user_notes,
+            refreshedAt: snap.refreshed_at,
+          }
+        : {
+            contextJson: {
+              careerProfile: {
+                primarySkills: bundle.skills.filter((s) => s.level === "strong").map((s) => s.name),
+                projects: bundle.projects.map((p) => p.title),
+                learningGoals: [],
+                developmentAreas: [],
+              },
+              updatedAt: new Date().toISOString(),
+            },
+            userNotes: null,
+            refreshedAt: new Date().toISOString(),
+          },
+      indexedNodesCount: bundle.projects.length + bundle.skills.length,
+      sources: bundle.connectedAccounts.filter((a) => a.status === "connected").map((a) => a.provider),
+    } as T;
   }
 
   if (pathname === "/integrations/sync-all" && method === "POST") {
@@ -1461,69 +1735,135 @@ export async function handleSupabaseCloudFallback<T>(
   }
 
   // /jobs
+  if (pathname === "/jobs/refresh" && method === "POST") {
+    const feed = await fetchPublicLiveJobsFallback(true);
+    return {
+      refreshed: true,
+      persistedCount: 0,
+      totalUniqueJobs: feed.jobs.length,
+      completedAt: new Date(feed.fetchedAt).toISOString(),
+      providers: feed.providers,
+    } as T;
+  }
+
   if (pathname === "/jobs" && method === "GET") {
     const [bundle, jobsRes, savedRes] = await Promise.all([
       fetchUnifiedBundle(client, userId, email),
-      client.from("job_listings").select("*").order("created_at", { ascending: false }),
+      client
+        .from("job_listings")
+        .select("*")
+        .neq("source_type", "dev_sample")
+        .order("created_at", { ascending: false }),
       client.from("saved_jobs").select("job_listing_id").eq("user_id", userId),
     ]);
-    const savedSet = new Set((savedRes.data ?? []).map((s: Record<string, any>) => s.job_listing_id));
+    const savedRows = savedRes.data ?? [];
+    const savedSet = new Set(savedRows.map((s: Record<string, any>) => String(s.job_listing_id)));
     const qFilter = query.get("q")?.toLowerCase() ?? "";
     const workModeFilter = query.get("workMode");
     const empFilter = query.get("employmentType");
+    const entryLevelOnly = query.get("entryLevel") === "true" || query.get("entryLevel") === "1";
+    const savedOnly = query.get("savedOnly") === "true" || query.get("savedOnly") === "1";
+    const forceRefresh = query.get("refresh") === "true" || query.get("refresh") === "1";
 
-    let jobs = (jobsRes.data ?? []).map((j: Record<string, any>) => ({
-      id: j.id,
-      userId: j.user_id,
-      sourceType: j.source_type,
-      title: j.title,
-      company: j.company,
-      location: j.location,
-      workMode: j.work_mode,
-      employmentType: j.employment_type,
-      requiredSkills: j.required_skills ?? [],
-      description: j.description,
-      applyUrl: j.apply_url,
-      createdAt: j.created_at,
-    }));
+    let jobs: Array<Record<string, any>> = (jobsRes.data ?? [])
+      .filter((j: Record<string, any>) => {
+        if (!j.expires_at) return true;
+        const exp = Date.parse(String(j.expires_at));
+        return Number.isNaN(exp) || exp > Date.now();
+      })
+      .map((j: Record<string, any>) => ({
+        id: String(j.id),
+        externalId: j.external_id ?? null,
+        userId: j.user_id ?? null,
+        sourceType: j.source_type,
+        source: j.source_provider ?? (j.source_type === "user_submitted" ? "user_submitted" : "remotive"),
+        title: String(j.title),
+        company: String(j.company),
+        location: String(j.location),
+        remoteType: j.remote_type ?? j.work_mode ?? "unknown",
+        workMode: j.work_mode,
+        employmentType: j.employment_type,
+        requiredSkills: j.required_skills ?? [],
+        description: String(j.description),
+        salaryMin: j.salary_min ?? null,
+        salaryMax: j.salary_max ?? null,
+        currency: j.currency ?? null,
+        postedAt: j.posted_at ?? j.created_at,
+        sourceUrl: j.source_url ?? j.apply_url ?? null,
+        applyUrl: j.apply_url ?? null,
+        isVerified: Boolean(j.is_verified),
+        createdAt: String(j.created_at),
+      }));
 
-    if (jobs.length === 0) {
-      jobs = DEV_SAMPLE_JOBS.map((j) => ({ ...j, userId: null, createdAt: new Date().toISOString() }));
+    let providerStatuses: Array<{ provider: string; ok: boolean; fetchedCount: number; error: string | null }> = [];
+    if (jobs.length === 0 || forceRefresh) {
+      const liveFeed = await fetchPublicLiveJobsFallback(forceRefresh);
+      providerStatuses = liveFeed.providers;
+      const existingUrls = new Set(jobs.map((j) => j.applyUrl).filter(Boolean));
+      for (const liveJob of liveFeed.jobs) {
+        if (!liveJob.applyUrl || !existingUrls.has(liveJob.applyUrl)) {
+          jobs.push(liveJob);
+        }
+      }
     }
 
     const filtered = jobs.filter((job) => {
       if (workModeFilter && workModeFilter !== "all" && job.workMode !== workModeFilter) return false;
       if (empFilter && empFilter !== "all" && job.employmentType !== empFilter) return false;
+      if (entryLevelOnly) {
+        const isEntry =
+          job.employmentType === "internship" ||
+          /\b(intern|internship|fresher|junior|jr\.?|entry[- ]level|graduate|associate|new grad|sde[- ]?1)\b/i.test(job.title);
+        if (!isEntry) return false;
+      }
       if (qFilter) {
-        const hay = `${job.title} ${job.company} ${job.location} ${job.requiredSkills.join(" ")}`.toLowerCase();
+        const hay = `${job.title} ${job.company} ${job.location} ${job.source} ${job.requiredSkills.join(" ")}`.toLowerCase();
         if (!hay.includes(qFilter)) return false;
       }
       return true;
     });
 
-    const enriched = filtered.map((job) => {
+    const savedApplyUrls = new Set(
+      jobs
+        .filter((j) => savedSet.has(j.id) && j.applyUrl)
+        .map((j) => String(j.applyUrl)),
+    );
+
+    let enriched: Array<Record<string, any>> = filtered.map((job) => {
       const match = computeJobMatchScore(
         bundle.scoringInput,
         job as any,
         bundle.preferences.workMode,
         bundle.preferences.preferredCity,
       );
+      const isSaved = savedSet.has(job.id) || (job.applyUrl ? savedApplyUrls.has(String(job.applyUrl)) : false);
       return {
         ...job,
-        isSaved: savedSet.has(job.id),
-        isIllustrativeSample: job.sourceType === "dev_sample",
+        isSaved,
         matchScore: match.score,
         matchedSkills: match.matchedSkills,
         missingSkills: match.missingSkills,
+        matchReasons: [
+          match.matchedSkills.length > 0 ? `Matches skills: ${match.matchedSkills.slice(0, 4).join(", ")}` : match.explanation,
+        ],
         matchExplanation: match.explanation,
       };
     });
+    if (savedOnly) {
+      enriched = enriched.filter((job) => job.isSaved);
+    }
     enriched.sort((a, b) => b.matchScore - a.matchScore);
 
     return {
-      sourceStatus: "supabase_cloud_or_user_submitted",
-      disclaimer: "Job match scores are explainable profile-to-requirement estimates and never imply guaranteed shortlisting.",
+      sourceStatus: "live_real_providers",
       jobs: enriched,
+      meta: {
+        total: enriched.length,
+        sources: [...new Set(enriched.map((j) => j.source))],
+        providers: providerStatuses,
+        lastSyncedAt: publicLiveJobsCache.fetchedAt ? new Date(publicLiveJobsCache.fetchedAt).toISOString() : null,
+        emptyReason: enriched.length === 0 ? "No active job openings matched your current filters." : null,
+      },
     } as T;
   }
 
@@ -1550,16 +1890,55 @@ export async function handleSupabaseCloudFallback<T>(
 
   const jobSaveMatch = pathname.match(/^\/jobs\/([^/]+)\/save$/);
   if (jobSaveMatch) {
-    const jobId = jobSaveMatch[1]!;
-    if (jobId.startsWith("dev-sample-")) {
-      return { saved: method === "POST" } as T;
+    const rawJobId = decodeURIComponent(jobSaveMatch[1]!);
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let targetJobId = rawJobId;
+
+    if (!uuidRe.test(rawJobId)) {
+      // Persist the live provider job under the user's saved reference if not already in job_listings.
+      const cached = publicLiveJobsCache.jobs.find((j) => j.id === rawJobId);
+      if (!cached) {
+        throw new Error("Refresh jobs list and try saving this listing again.");
+      }
+      const { data: existingRow } = await client
+        .from("job_listings")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("apply_url", cached.applyUrl)
+        .maybeSingle();
+
+      if (existingRow?.id) {
+        targetJobId = String(existingRow.id);
+      } else if (method === "POST") {
+        const { data: created, error } = await client
+          .from("job_listings")
+          .insert({
+            user_id: userId,
+            source_type: "user_submitted",
+            title: cached.title,
+            company: cached.company,
+            location: cached.location ?? "Remote",
+            work_mode: cached.workMode ?? "remote",
+            employment_type: cached.employmentType ?? "full_time",
+            required_skills: cached.requiredSkills ?? [],
+            description: cached.description ?? "",
+            apply_url: cached.applyUrl ?? null,
+          })
+          .select("id")
+          .single();
+        if (error) throw new Error(error.message);
+        targetJobId = String(created.id);
+      } else {
+        return { saved: false } as T;
+      }
     }
+
     if (method === "POST") {
-      await client.from("saved_jobs").upsert({ user_id: userId, job_listing_id: jobId }, { onConflict: "user_id,job_listing_id" });
+      await client.from("saved_jobs").upsert({ user_id: userId, job_listing_id: targetJobId }, { onConflict: "user_id,job_listing_id" });
     } else {
-      await client.from("saved_jobs").delete().eq("user_id", userId).eq("job_listing_id", jobId);
+      await client.from("saved_jobs").delete().eq("user_id", userId).eq("job_listing_id", targetJobId);
     }
-    return { saved: method === "POST" } as T;
+    return { saved: method === "POST", jobId: targetJobId } as T;
   }
 
   // /ai
@@ -1663,11 +2042,101 @@ export async function handleSupabaseCloudFallback<T>(
     } as T;
   }
 
+  // /linkedin/* & /profile-imports/*
+  if (pathname === "/linkedin/start" && method === "POST") {
+    const sb = getMobileSupabaseClient();
+    if (!sb) {
+      throw new Error("LinkedIn sign-in configuration is incomplete on the backend.");
+    }
+    const redirectTo = typeof body.redirectTo === "string" && body.redirectTo ? body.redirectTo : undefined;
+    const { data, error } = await sb.auth.signInWithOAuth({
+      provider: "linkedin_oidc",
+      options: {
+        ...(redirectTo ? { redirectTo } : {}),
+        skipBrowserRedirect: true,
+        scopes: "openid profile email",
+      },
+    });
+    if (error || !data?.url) {
+      throw new Error(error?.message || "Could not start LinkedIn OAuth authorization.");
+    }
+    return {
+      requiresRedirect: true,
+      authorizationUrl: data.url,
+      account: null,
+    } as T;
+  }
+
+  if (pathname === "/linkedin/status" && method === "GET") {
+    const { data: acc } = await client
+      .from("connected_accounts")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("provider", "linkedin")
+      .maybeSingle();
+    if (!acc) {
+      return {
+        configured: false,
+        status: "not_connected",
+        connected: false,
+        identityOnly: true,
+        account: null,
+        identity: null,
+      } as T;
+    }
+    const md = (acc.metadata as Record<string, unknown>) ?? {};
+    return {
+      configured: true,
+      status: acc.status === "needs_attention" ? "failed" : acc.status === "disconnected" ? "not_connected" : "connected",
+      connected: acc.status === "connected",
+      identityOnly: true,
+      account: acc,
+      identity: {
+        subjectId: (md.oidcSubject as string | null) ?? acc.external_user_id ?? null,
+        name: (md.name as string | null) ?? null,
+        email: (md.email as string | null) ?? null,
+        emailVerified: typeof md.emailVerified === "boolean" ? md.emailVerified : null,
+        picture: (md.picture as string | null) ?? null,
+        profileUrl: (md.profileUrl as string | null) ?? null,
+        scopes: acc.scopes ?? [],
+        lastSyncedAt: acc.last_synced_at ?? null,
+        lastError: acc.last_error ?? null,
+      },
+    } as T;
+  }
+
+  if (pathname === "/linkedin/disconnect" && method === "POST") {
+    await client.from("connected_accounts").delete().eq("user_id", userId).eq("provider", "linkedin");
+    return { disconnected: true } as T;
+  }
+
+  if (pathname === "/profile-imports/jobs" && method === "GET") {
+    const { data: jobs } = await client
+      .from("profile_import_jobs")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    return {
+      jobs: (jobs ?? []).map((j: Record<string, any>) => ({
+        id: j.id,
+        source: j.source,
+        status: j.status,
+        fileName: j.file_name,
+        missingCategories: j.missing_categories ?? [],
+        warnings: j.warnings ?? [],
+        errorMessage: j.error_message,
+        completedAt: j.completed_at,
+        createdAt: j.created_at,
+      })),
+    } as T;
+  }
+
   // /privacy/export
   if (pathname === "/privacy/export" && method === "GET") {
     const bundle = await fetchUnifiedBundle(client, userId, email);
     return { exportedAt: new Date().toISOString(), ...bundle } as T;
   }
 
-  throw new Error(`Endpoint ${method} ${pathname} requires an active weResume API Server connection.`);
+  throw new Error(`Server unavailable — live synchronization requires a reachable weResume backend service.`);
 }

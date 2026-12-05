@@ -44,7 +44,7 @@ export const CONNECTION_STATUSES = [
 
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 
-export const PROVENANCE_TYPES = ["provider", "user", "ai_inferred"] as const;
+export const PROVENANCE_TYPES = ["provider", "user", "ai_inferred", "document_import"] as const;
 export type ProvenanceType = (typeof PROVENANCE_TYPES)[number];
 
 export const SKILL_LEVELS = ["strong", "developing", "needs_evidence"] as const;
@@ -72,12 +72,29 @@ export const updatePreferencesSchema = z.object({
 export const connectPlatformSchema = z.object({
   handleOrUrl: z.string().trim().min(1).max(300).optional(),
   authMode: z.enum(["oauth", "public_handle", "profile_url", "manual_verified"]).optional(),
+  includePrivateRepos: z.boolean().optional(),
   redirectTo: z.string().trim().max(300).optional(),
   manualStats: z
     .object({
       solvedCount: z.number().int().min(0).max(50000).optional(),
+      easySolved: z.number().int().min(0).max(20000).optional(),
+      mediumSolved: z.number().int().min(0).max(20000).optional(),
+      hardSolved: z.number().int().min(0).max(20000).optional(),
       rating: z.number().int().min(0).max(5000).optional(),
+      contestParticipation: z.number().int().min(0).max(2000).optional(),
+      ranking: z.number().int().min(1).max(50000000).optional(),
       rankOrTier: z.string().trim().max(80).optional(),
+      recentActivity: z
+        .array(
+          z.object({
+            title: z.string().trim().min(1).max(160),
+            difficulty: z.enum(["easy", "medium", "hard"]).optional(),
+            solvedAt: z.string().max(40).optional(),
+          }),
+        )
+        .max(20)
+        .optional(),
+      sourceMethod: z.enum(["public_profile_api", "user_export_json", "user_confirmed"]).optional(),
       badges: z.array(z.string().trim().max(80)).max(20).optional(),
       certificates: z
         .array(

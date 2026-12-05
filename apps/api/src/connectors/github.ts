@@ -41,6 +41,11 @@ export class GitHubConnector implements PlatformConnector {
 
   async connect(input: ConnectInitInput): Promise<ConnectInitResult> {
     const store = getStore();
+    const adminSettings = await store.getAdminSettings();
+    const allowPrivate =
+      Boolean(input.includePrivateRepos) && adminSettings.featureFlags.githubPrivateRepos !== false;
+    const requestedScopes = allowPrivate ? ["read:user", "repo"] : ["read:user"];
+
     if (env.githubClientId && env.githubClientSecret && input.authMode !== "public_handle") {
       const state = generateOAuthState();
       const { codeVerifier, codeChallenge } = generatePkcePair();
@@ -57,13 +62,14 @@ export class GitHubConnector implements PlatformConnector {
         provider: "github",
         authMode: "oauth",
         status: "pending",
-        scopes: ["read:user"],
+        syncState: "connected",
+        scopes: requestedScopes,
       });
 
       const url = new URL("https://github.com/login/oauth/authorize");
       url.searchParams.set("client_id", env.githubClientId);
       url.searchParams.set("redirect_uri", env.githubRedirectUri);
-      url.searchParams.set("scope", "read:user");
+      url.searchParams.set("scope", requestedScopes.join(" "));
       url.searchParams.set("state", state);
       url.searchParams.set("code_challenge", codeChallenge);
       url.searchParams.set("code_challenge_method", "S256");
@@ -222,12 +228,24 @@ export class GitHubConnector implements PlatformConnector {
   }
 
   async fetchActivities(account: ConnectedAccountRecord, accessToken?: string): Promise<Record<string, unknown>> {
-    const reposUrl = accessToken
-      ? "https://api.github.com/user/repos?sort=updated&per_page=30&type=owner"
-      : `https://api.github.com/users/${encodeURIComponent(account.usernameOrUrl ?? "")}/repos?sort=updated&per_page=30&type=owner`;
+    const allRepos: GitHubRepo[] = [];
+    const includePrivate = account.scopes.some((s) => s === "repo" || s === "read:repo");
 
-    const repos = await this.githubFetch<GitHubRepo[]>(reposUrl, accessToken);
-    return { repos };
+    for (let page = 1; page <= 3; page += 1) {
+      const reposUrl = accessToken
+        ? `https://api.github.com/user/repos?sort=updated&per_page=100&page=${page}&affiliation=owner,collaborator,organization_member`
+        : `https://api.github.com/users/${encodeURIComponent(account.usernameOrUrl ?? "")}/repos?sort=updated&per_page=100&page=${page}&type=owner`;
+
+      const pageRepos = await this.githubFetch<GitHubRepo[]>(reposUrl, accessToken);
+      if (!Array.isArray(pageRepos) || pageRepos.length === 0) break;
+      for (const r of pageRepos) {
+        if ((r as GitHubRepo & { private?: boolean }).private && !includePrivate) continue;
+        allRepos.push(r);
+      }
+      if (pageRepos.length < 100) break;
+    }
+
+    return { repos: allRepos };
   }
 
   async normalizeData(
@@ -256,12 +274,14 @@ export class GitHubConnector implements PlatformConnector {
       );
       return {
         externalId: `github:repo:${r.id}`,
+        fullName: r.full_name,
         title: r.name,
-        description: r.description?.trim() || `Public GitHub repository (${r.full_name}).`,
+        description: r.description?.trim() || `${(r as GitHubRepo & { private?: boolean }).private ? "Private" : "Public"} GitHub repository (${r.full_name}).`,
         techStack: stack,
         repoUrl: r.html_url,
         liveUrl: r.homepage && r.homepage.startsWith("http") ? r.homepage : null,
         stars: r.stargazers_count ?? 0,
+        visibility: (r as GitHubRepo & { private?: boolean }).private ? ("private" as const) : ("public" as const),
         provenance: "provider" as const,
         sourceUrl: r.html_url,
       };

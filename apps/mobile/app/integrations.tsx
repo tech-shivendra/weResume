@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { GitHubAndLeetCodeDashboards } from "../src/components/GitHubAndLeetCodeDashboards";
 import { IntegrationsHubIllustration } from "../src/components/IntegrationsHubIllustration";
 import { PlatformMark, PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
 import { NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
@@ -16,7 +17,12 @@ export default function IntegrationsScreen() {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Record<string, any> | null>(null);
   const [handleOrUrl, setHandleOrUrl] = useState("");
+  const [includePrivateRepos, setIncludePrivateRepos] = useState(false);
   const [solvedCount, setSolvedCount] = useState("");
+  const [easySolved, setEasySolved] = useState("");
+  const [mediumSolved, setMediumSolved] = useState("");
+  const [hardSolved, setHardSolved] = useState("");
+  const [ranking, setRanking] = useState("");
   const [rating, setRating] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
@@ -52,7 +58,12 @@ export default function IntegrationsScreen() {
   function openConnectModal(item: Record<string, any>) {
     setSelected(item);
     setHandleOrUrl(item.account?.usernameOrUrl ?? "");
+    setIncludePrivateRepos(false);
     setSolvedCount("");
+    setEasySolved("");
+    setMediumSolved("");
+    setHardSolved("");
+    setRanking("");
     setRating("");
     setErrorMsg(null);
   }
@@ -69,11 +80,20 @@ export default function IntegrationsScreen() {
       };
       if (forcePublicGitHub) {
         payload.authMode = "public_handle";
+      } else if (selected.provider === "github" && includePrivateRepos) {
+        payload.includePrivateRepos = true;
       }
-      if (!selected.supportsLiveSync && (solvedCount.trim() || rating.trim())) {
+      if (
+        !selected.supportsLiveSync &&
+        (solvedCount.trim() || easySolved.trim() || mediumSolved.trim() || hardSolved.trim() || rating.trim() || ranking.trim())
+      ) {
         payload.manualStats = {
           ...(solvedCount.trim() ? { solvedCount: Number(solvedCount) } : {}),
+          ...(easySolved.trim() ? { easySolved: Number(easySolved) } : {}),
+          ...(mediumSolved.trim() ? { mediumSolved: Number(mediumSolved) } : {}),
+          ...(hardSolved.trim() ? { hardSolved: Number(hardSolved) } : {}),
           ...(rating.trim() ? { rating: Number(rating) } : {}),
+          ...(ranking.trim() ? { ranking: Number(ranking) } : {}),
         };
       }
 
@@ -84,8 +104,10 @@ export default function IntegrationsScreen() {
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+        queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
         queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+        queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
       ]);
       setSelected(null);
     } catch (err) {
@@ -96,6 +118,7 @@ export default function IntegrationsScreen() {
   }
 
   const integrations = data?.integrations ?? [];
+  const comingSoon = data?.comingSoon ?? [];
 
   return (
     <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
@@ -160,7 +183,15 @@ export default function IntegrationsScreen() {
                             : styles.textDefault,
                       ]}
                     >
-                      {isConnected ? "Connected" : isPending ? "Pending" : "Connect"}
+                      {item.account?.syncState === "failed"
+                        ? "Failed"
+                        : item.account?.syncState === "permission_required"
+                          ? "Re-auth needed"
+                          : isConnected
+                            ? "Up to date"
+                            : isPending
+                              ? "Pending"
+                              : "Connect"}
                     </Text>
                   </View>
                 </View>
@@ -169,6 +200,45 @@ export default function IntegrationsScreen() {
           })}
         </View>
       )}
+
+      <GitHubAndLeetCodeDashboards />
+
+      {comingSoon.length > 0 ? (
+        <>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Roadmap integrations</Text>
+            <NovaEyebrow>COMING SOON</NovaEyebrow>
+          </View>
+          <View style={styles.grid}>
+            {comingSoon.map((cs) => (
+              <View key={cs.provider} style={[styles.appCard, { opacity: 0.78 }]}>
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    backgroundColor: cs.badgeColor ?? novaColors.surfaceRaised,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: cs.badgeTextColor ?? "#fff", fontFamily: novaFonts.bold, fontSize: 12 }}>
+                    {cs.shortCode}
+                  </Text>
+                </View>
+                <View style={styles.appDetails}>
+                  <Text style={styles.appName} numberOfLines={1}>
+                    {cs.displayName}
+                  </Text>
+                  <View style={[styles.actionPill, styles.pillPending]}>
+                    <Text style={[styles.actionText, styles.textPending]}>Coming Soon</Text>
+                  </View>
+                </View>
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
 
       <Modal visible={Boolean(selected)} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -202,25 +272,93 @@ export default function IntegrationsScreen() {
                   style={styles.input}
                 />
 
+                {selected.provider === "github" && !handleOrUrl.trim() ? (
+                  <Pressable
+                    onPress={() => setIncludePrivateRepos((v) => !v)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                      paddingVertical: 6,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 5,
+                        borderWidth: 1.5,
+                        borderColor: includePrivateRepos ? novaColors.success : novaColors.textSecondary,
+                        backgroundColor: includePrivateRepos ? novaColors.success : "transparent",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {includePrivateRepos ? <Text style={{ color: "#fff", fontSize: 11 }}>✓</Text> : null}
+                    </View>
+                    <Text style={styles.noticeText}>
+                      Also authorize read access to my private repositories (optional repo scope)
+                    </Text>
+                  </Pressable>
+                ) : null}
+
                 {!selected.supportsLiveSync ? (
-                  <View style={styles.optionalRow}>
-                    <TextInput
-                      value={solvedCount}
-                      onChangeText={setSolvedCount}
-                      placeholder="Confirmed solved count"
-                      placeholderTextColor={novaColors.textMuted}
-                      keyboardType="number-pad"
-                      style={[styles.input, styles.halfInput]}
-                    />
-                    <TextInput
-                      value={rating}
-                      onChangeText={setRating}
-                      placeholder="Rating (optional)"
-                      placeholderTextColor={novaColors.textMuted}
-                      keyboardType="number-pad"
-                      style={[styles.input, styles.halfInput]}
-                    />
-                  </View>
+                  <>
+                    <View style={styles.optionalRow}>
+                      <TextInput
+                        value={solvedCount}
+                        onChangeText={setSolvedCount}
+                        placeholder="Total solved count"
+                        placeholderTextColor={novaColors.textMuted}
+                        keyboardType="number-pad"
+                        style={[styles.input, styles.halfInput]}
+                      />
+                      <TextInput
+                        value={rating}
+                        onChangeText={setRating}
+                        placeholder="Contest rating"
+                        placeholderTextColor={novaColors.textMuted}
+                        keyboardType="number-pad"
+                        style={[styles.input, styles.halfInput]}
+                      />
+                    </View>
+                    {selected.provider === "leetcode" ? (
+                      <View style={styles.optionalRow}>
+                        <TextInput
+                          value={easySolved}
+                          onChangeText={setEasySolved}
+                          placeholder="Easy"
+                          placeholderTextColor={novaColors.textMuted}
+                          keyboardType="number-pad"
+                          style={[styles.input, styles.halfInput]}
+                        />
+                        <TextInput
+                          value={mediumSolved}
+                          onChangeText={setMediumSolved}
+                          placeholder="Medium"
+                          placeholderTextColor={novaColors.textMuted}
+                          keyboardType="number-pad"
+                          style={[styles.input, styles.halfInput]}
+                        />
+                        <TextInput
+                          value={hardSolved}
+                          onChangeText={setHardSolved}
+                          placeholder="Hard"
+                          placeholderTextColor={novaColors.textMuted}
+                          keyboardType="number-pad"
+                          style={[styles.input, styles.halfInput]}
+                        />
+                        <TextInput
+                          value={ranking}
+                          onChangeText={setRanking}
+                          placeholder="Rank"
+                          placeholderTextColor={novaColors.textMuted}
+                          keyboardType="number-pad"
+                          style={[styles.input, styles.halfInput]}
+                        />
+                      </View>
+                    ) : null}
+                  </>
                 ) : null}
 
                 {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}

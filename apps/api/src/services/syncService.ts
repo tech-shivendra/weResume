@@ -3,10 +3,13 @@ import type { PlatformProvider } from "@nova/shared";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { env } from "../config/env.js";
+import { dataNormalizer, syncManager } from "../connectors/core.js";
 import { getConnector } from "../connectors/registry.js";
 import { getStore } from "../db/index.js";
 import type { SyncJobRecord } from "../db/types.js";
 import { logger } from "../lib/logger.js";
+import { AppError } from "../middleware/validate.js";
+import { ingestUserCareerKnowledge } from "./knowledgeBaseService.js";
 import { recomputeReadiness } from "./profileService.js";
 
 let bullQueue: Queue | null = null;
@@ -19,6 +22,15 @@ async function applyNormalizedSync(userId: string, provider: PlatformProvider, j
   if (!account) {
     throw new Error("Connected account no longer exists.");
   }
+
+  const settings = await store.getAdminSettings();
+  const dayStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const usage = await store.getUsageSummary(userId, dayStart);
+  if ((usage.byAction.platform_sync?.units ?? 0) >= settings.dailySyncLimit) {
+    throw new AppError(429, `Daily sync quota (${settings.dailySyncLimit}) reached. Try again later.`, "SYNC_QUOTA_EXCEEDED");
+  }
+
+  await syncManager.updateLifecycleState(account, "syncing");
 
   const connector = getConnector(provider);
   const { bundle, recordsCount } = await connector.sync(account);
@@ -155,7 +167,42 @@ async function applyNormalizedSync(userId: string, provider: PlatformProvider, j
     }
   }
 
+  await dataNormalizer.normalizeBundleToCareerRecords(userId, provider, bundle).catch(() => {});
+  if (provider === "github") {
+    for (const proj of bundle.projects) {
+      await store
+        .upsertGitHubRepository(userId, {
+          externalId: proj.externalId,
+          fullName: proj.fullName ?? `${account.usernameOrUrl ?? "user"}/${proj.title}`,
+          name: proj.title,
+          description: proj.description,
+          htmlUrl: proj.repoUrl ?? proj.sourceUrl,
+          homepage: proj.liveUrl,
+          visibility: proj.visibility ?? "public",
+          primaryLanguage: proj.techStack[0] ?? null,
+          topics: proj.techStack.slice(1),
+          stars: proj.stars,
+          forks: 0,
+          userRole: "owner",
+          commitCount: 0,
+          prCount: 0,
+          repoCreatedAt: null,
+          repoUpdatedAt: now,
+          lastAnalyzedAt: null,
+          includedInProfile: true,
+          includedInResume: true,
+          analysisReport: null,
+          fileTreeSummary: [],
+          evidenceUrls: [proj.repoUrl ?? proj.sourceUrl],
+          userApproved: true,
+        })
+        .catch(() => {});
+    }
+  }
+  await syncManager.updateLifecycleState(account, "up_to_date", { markSynced: true, lastError: null }).catch(() => {});
+  await store.recordUsageLog(userId, { actionType: "platform_sync", provider, units: 1 });
   await recomputeReadiness(userId);
+  await ingestUserCareerKnowledge(userId).catch(() => {});
   return recordsCount;
 }
 
@@ -198,6 +245,7 @@ export async function executeSyncJob(job: SyncJobRecord): Promise<SyncJobRecord>
           provider: acc.provider,
           authMode: acc.authMode,
           status: isAuthError ? "needs_attention" : acc.status,
+          syncState: isAuthError ? "permission_required" : "failed",
           lastError: message,
         });
       }

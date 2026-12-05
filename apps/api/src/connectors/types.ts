@@ -19,12 +19,14 @@ export interface NormalizedSyncBundle {
   summary?: string;
   projects: Array<{
     externalId: string;
+    fullName?: string;
     title: string;
     description: string;
     techStack: string[];
     repoUrl: string | null;
     liveUrl: string | null;
     stars: number;
+    visibility?: "public" | "private";
     provenance: ProvenanceType;
     sourceUrl: string;
   }>;
@@ -55,6 +57,7 @@ export interface ConnectInitInput {
   userId: string;
   handleOrUrl?: string;
   authMode?: "oauth" | "public_handle" | "profile_url" | "manual_verified";
+  includePrivateRepos?: boolean;
   manualStats?: Record<string, unknown>;
   redirectTo?: string;
 }
@@ -69,7 +72,13 @@ export interface ConnectInitResult {
 export interface PlatformConnector {
   readonly descriptor: PlatformDescriptor;
   connect(input: ConnectInitInput): Promise<ConnectInitResult>;
-  authorize(params: { code: string; state: string; codeVerifier: string; userId: string }): Promise<ConnectedAccountRecord>;
+  authorize(params: {
+    code: string;
+    state: string;
+    codeVerifier: string;
+    nonce?: string | null;
+    userId: string;
+  }): Promise<ConnectedAccountRecord>;
   fetchProfile(account: ConnectedAccountRecord, accessToken?: string): Promise<Record<string, unknown>>;
   fetchActivities(account: ConnectedAccountRecord, accessToken?: string): Promise<Record<string, unknown>>;
   normalizeData(

@@ -1,0 +1,314 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import React, { useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ApiError, novaApi } from "../services/apiClient";
+import { novaColors, novaFonts, novaRadii } from "../theme/tokens";
+import { NovaCard, NovaEyebrow } from "./NovaCard";
+import { PrimaryButton, SecondaryButton } from "./NovaButtons";
+
+export function GitHubAndLeetCodeDashboards() {
+  const queryClient = useQueryClient();
+  const [syncingRepos, setSyncingRepos] = useState(false);
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [expandedRepoId, setExpandedRepoId] = useState<string | null>(null);
+
+  const ghQuery = useQuery({
+    queryKey: ["github-repositories"],
+    queryFn: novaApi.getGitHubRepositories,
+  });
+
+  const profileQuery = useQuery({
+    queryKey: ["career-profile"],
+    queryFn: novaApi.getCareerProfile,
+  });
+
+  const gh = ghQuery.data;
+  const codingStats = (profileQuery.data?.codingStats as Array<Record<string, any>>) ?? [];
+  const leetCodeStat = codingStats.find((s) => s.provider === "leetcode");
+
+  async function handleSyncRepos() {
+    setErrorMsg(null);
+    setSyncingRepos(true);
+    try {
+      await novaApi.syncGitHubRepositories();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
+        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+        queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
+      ]);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Could not sync GitHub repositories.");
+    } finally {
+      setSyncingRepos(false);
+    }
+  }
+
+  async function handleAnalyzeRepo(repoId: string) {
+    setErrorMsg(null);
+    setAnalyzingId(repoId);
+    try {
+      await novaApi.analyzeGitHubRepository(repoId);
+      setExpandedRepoId(repoId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
+        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+        queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
+        queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+      ]);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : "Repository analysis failed.");
+    } finally {
+      setAnalyzingId(null);
+    }
+  }
+
+  async function handleToggleFlag(
+    repoId: string,
+    field: "includedInProfile" | "includedInResume",
+    nextVal: boolean,
+  ) {
+    await novaApi.updateGitHubRepositorySelection(repoId, { [field]: nextVal });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
+      queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
+      queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+    ]);
+  }
+
+  const dash = gh?.dashboard;
+  const repos = gh?.repositories ?? [];
+  const lcMetrics = (leetCodeStat?.metrics as Record<string, any>) ?? null;
+
+  return (
+    <View style={styles.container}>
+      {gh?.connected ? (
+        <NovaCard>
+          <View style={styles.rowBetween}>
+            <View>
+              <NovaEyebrow>GITHUB INTELLIGENCE ENGINE</NovaEyebrow>
+              <Text style={styles.sectionTitle}>Repository Analytics & AI Reports</Text>
+            </View>
+            <Pressable onPress={() => void handleSyncRepos()} disabled={syncingRepos}>
+              <Text style={styles.accentLink}>{syncingRepos ? "Syncing..." : "Refresh repos"}</Text>
+            </Pressable>
+          </View>
+
+          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
+          {dash ? (
+            <View style={styles.metricsRow}>
+              <View style={styles.metricTile}>
+                <Text style={styles.metricValue}>{dash.totalRepositories ?? 0}</Text>
+                <Text style={styles.metricLabel}>Total Repos</Text>
+              </View>
+              <View style={styles.metricTile}>
+                <Text style={styles.metricValue}>{dash.publicRepositories ?? 0}</Text>
+                <Text style={styles.metricLabel}>Public</Text>
+              </View>
+              <View style={styles.metricTile}>
+                <Text style={styles.metricValue}>{dash.privateRepositories ?? 0}</Text>
+                <Text style={styles.metricLabel}>Private</Text>
+              </View>
+              <View style={styles.metricTile}>
+                <Text style={styles.metricValue}>{dash.projectsAnalyzed ?? 0}</Text>
+                <Text style={styles.metricLabel}>Analyzed</Text>
+              </View>
+            </View>
+          ) : null}
+
+          {Array.isArray(dash?.technologiesDiscovered) && dash.technologiesDiscovered.length > 0 ? (
+            <Text style={styles.techSummary}>
+              Discovered technologies:{" "}
+              {dash.technologiesDiscovered
+                .slice(0, 8)
+                .map((t: { name: string }) => t.name)
+                .join(", ")}
+            </Text>
+          ) : null}
+
+          {repos.length === 0 ? (
+            <SecondaryButton
+              title="Discover & index my repositories"
+              onPress={() => void handleSyncRepos()}
+              loading={syncingRepos}
+            />
+          ) : (
+            repos.slice(0, 8).map((repo) => {
+              const isExpanded = expandedRepoId === repo.id;
+              const isAnalyzing = analyzingId === repo.id;
+              const report = repo.analysisReport as Record<string, any> | null;
+
+              return (
+                <View key={repo.id} style={styles.repoCard}>
+                  <View style={styles.rowBetween}>
+                    <View style={styles.flex}>
+                      <Text style={styles.repoName}>{repo.fullName}</Text>
+                      <Text style={styles.repoMeta}>
+                        {repo.visibility.toUpperCase()} · Role: {repo.userRole} · {repo.primaryLanguage ?? "Multi"} · ★ {repo.stars}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => void handleAnalyzeRepo(repo.id)}
+                      disabled={isAnalyzing}
+                      style={styles.analyzeChip}
+                    >
+                      {isAnalyzing ? (
+                        <ActivityIndicator size="small" color={novaColors.white} />
+                      ) : (
+                        <Text style={styles.analyzeChipText}>
+                          {report ? "Re-analyze" : "Analyze code"}
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.toggleRow}>
+                    <Pressable
+                      onPress={() => void handleToggleFlag(repo.id, "includedInProfile", !repo.includedInProfile)}
+                      style={[styles.toggleChip, repo.includedInProfile && styles.toggleChipActive]}
+                    >
+                      <Text
+                        style={[styles.toggleText, repo.includedInProfile && styles.toggleTextActive]}
+                      >
+                        {repo.includedInProfile ? "In Profile ✓" : "Include Profile"}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void handleToggleFlag(repo.id, "includedInResume", !repo.includedInResume)}
+                      style={[styles.toggleChip, repo.includedInResume && styles.toggleChipActive]}
+                    >
+                      <Text
+                        style={[styles.toggleText, repo.includedInResume && styles.toggleTextActive]}
+                      >
+                        {repo.includedInResume ? "In Resume ✓" : "Include Resume"}
+                      </Text>
+                    </Pressable>
+                    {report ? (
+                      <Pressable onPress={() => setExpandedRepoId(isExpanded ? null : repo.id)}>
+                        <Text style={styles.accentLink}>{isExpanded ? "Hide report" : "View report"}</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {isExpanded && report ? (
+                    <View style={styles.reportBox}>
+                      <Text style={styles.reportLine}>
+                        Stack: {(report.technologies ?? []).join(", ") || "N/A"}
+                      </Text>
+                      <Text style={styles.reportLine}>
+                        Contribution: {(report.userContribution ?? []).join("; ")}
+                      </Text>
+                      <Text style={styles.reportLine}>
+                        Complexity: {report.complexityAssessment}
+                      </Text>
+                      {Array.isArray(report.resumeHighlights) && report.resumeHighlights.length > 0 ? (
+                        <Text style={styles.reportHighlight}>
+                          Resume highlight: {report.resumeHighlights[0]}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })
+          )}
+        </NovaCard>
+      ) : null}
+
+      {lcMetrics ? (
+        <NovaCard>
+          <NovaEyebrow>LEETCODE PERFORMANCE ANALYTICS</NovaEyebrow>
+          <Text style={styles.sectionTitle}>{leetCodeStat?.handle}</Text>
+          <View style={styles.metricsRow}>
+            <View style={styles.metricTile}>
+              <Text style={styles.metricValue}>
+                {typeof lcMetrics.solvedProblems === "number" ? lcMetrics.solvedProblems : "N/A"}
+              </Text>
+              <Text style={styles.metricLabel}>Total Solved</Text>
+            </View>
+            <View style={styles.metricTile}>
+              <Text style={styles.metricValue}>
+                {typeof lcMetrics.easySolved === "number" ? lcMetrics.easySolved : "Unavailable"}
+              </Text>
+              <Text style={styles.metricLabel}>Easy</Text>
+            </View>
+            <View style={styles.metricTile}>
+              <Text style={styles.metricValue}>
+                {typeof lcMetrics.mediumSolved === "number" ? lcMetrics.mediumSolved : "Unavailable"}
+              </Text>
+              <Text style={styles.metricLabel}>Medium</Text>
+            </View>
+            <View style={styles.metricTile}>
+              <Text style={styles.metricValue}>
+                {typeof lcMetrics.hardSolved === "number" ? lcMetrics.hardSolved : "Unavailable"}
+              </Text>
+              <Text style={styles.metricLabel}>Hard</Text>
+            </View>
+          </View>
+          <Text style={styles.techSummary}>
+            Contest rating: {typeof lcMetrics.rating === "number" ? lcMetrics.rating : "Unavailable"} · Ranking:{" "}
+            {typeof lcMetrics.ranking === "number" ? `#${lcMetrics.ranking}` : "Unavailable"}
+          </Text>
+        </NovaCard>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { gap: 14 },
+  flex: { flex: 1 },
+  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  sectionTitle: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
+  accentLink: { fontFamily: novaFonts.semiBold, fontSize: 11.5, color: novaColors.accent },
+  errorText: { fontFamily: novaFonts.medium, fontSize: 11, color: novaColors.danger },
+  metricsRow: { flexDirection: "row", gap: 8 },
+  metricTile: {
+    flex: 1,
+    backgroundColor: novaColors.surfaceSoftTint,
+    borderRadius: novaRadii.buttonSecondary,
+    padding: 8,
+    alignItems: "center",
+  },
+  metricValue: { fontFamily: novaFonts.semiBold, fontSize: 13, color: novaColors.textPrimary },
+  metricLabel: { fontFamily: novaFonts.regular, fontSize: 9.5, color: novaColors.textSecondary },
+  techSummary: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textSecondary, lineHeight: 16 },
+  repoCard: {
+    backgroundColor: novaColors.surfaceSoftTint,
+    borderRadius: novaRadii.buttonSecondary,
+    borderWidth: 1,
+    borderColor: novaColors.borderSubtle,
+    padding: 10,
+    gap: 8,
+  },
+  repoName: { fontFamily: novaFonts.semiBold, fontSize: 12, color: novaColors.textPrimary },
+  repoMeta: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
+  analyzeChip: {
+    backgroundColor: novaColors.accent,
+    borderRadius: novaRadii.actionChip,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  analyzeChipText: { fontFamily: novaFonts.semiBold, fontSize: 10, color: novaColors.white },
+  toggleRow: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
+  toggleChip: {
+    backgroundColor: novaColors.surface,
+    borderWidth: 1,
+    borderColor: novaColors.border,
+    borderRadius: novaRadii.actionChip,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  toggleChipActive: { backgroundColor: novaColors.successSoft, borderColor: novaColors.success },
+  toggleText: { fontFamily: novaFonts.medium, fontSize: 10, color: novaColors.textSecondary },
+  toggleTextActive: { color: novaColors.success },
+  reportBox: {
+    backgroundColor: novaColors.surface,
+    borderRadius: novaRadii.actionChip,
+    padding: 8,
+    gap: 4,
+  },
+  reportLine: { fontFamily: novaFonts.regular, fontSize: 10.5, color: novaColors.textPrimary, lineHeight: 15 },
+  reportHighlight: { fontFamily: novaFonts.medium, fontSize: 10.5, color: novaColors.success, lineHeight: 15 },
+});

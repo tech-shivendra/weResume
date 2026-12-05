@@ -13,7 +13,7 @@ export async function buildResumeContentFromProfile(
   options?: { targetRole?: string },
 ): Promise<{ targetRole: string; content: ResumeContent }> {
   const store = getStore();
-  const [profile, prefs, career, experiences, projects, skills, education, achievements, accounts, codingStats] =
+  const [profile, prefs, career, experiences, projects, skills, education, achievements, accounts, codingStats, githubRepos] =
     await Promise.all([
       store.getProfile(userId),
       store.getPreferences(userId),
@@ -25,6 +25,7 @@ export async function buildResumeContentFromProfile(
       store.listAchievements(userId),
       store.listConnectedAccounts(userId),
       store.listCodingStats(userId),
+      store.listGitHubRepositories(userId),
     ]);
 
   const targetRole =
@@ -69,6 +70,44 @@ export async function buildResumeContentFromProfile(
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
+  // Prioritize analyzed & user-selected GitHub repositories with verified role-accurate highlights
+  const resumeGithubProjects = githubRepos
+    .filter((r) => r.includedInProfile && r.includedInResume && r.userApproved)
+    .map((r) => ({
+      id: r.id,
+      title: r.name,
+      techStack:
+        r.analysisReport?.technologies.slice(0, 6) ??
+        [r.primaryLanguage, ...r.topics.slice(0, 4)].filter((x): x is string => Boolean(x)),
+      bullets:
+        r.analysisReport?.resumeHighlights && r.analysisReport.resumeHighlights.length > 0
+          ? r.analysisReport.resumeHighlights
+          : [
+              `${r.userRole === "owner" ? "Built" : `Contributed (${r.userRole}) to`} ${r.fullName}: ${r.description ?? "Source-verified repository"}`,
+            ],
+      repoUrl: r.htmlUrl,
+      liveUrl: r.homepage,
+      provenance: "provider" as const,
+    }));
+
+  const otherApprovedProjects = projects
+    .filter(
+      (p) =>
+        p.userApproved &&
+        !resumeGithubProjects.some((gp) => gp.repoUrl && p.repoUrl && gp.repoUrl === p.repoUrl),
+    )
+    .map((p) => ({
+      id: p.id,
+      title: p.title,
+      techStack: p.techStack,
+      bullets: [p.description],
+      repoUrl: p.repoUrl,
+      liveUrl: p.liveUrl,
+      provenance: p.provenance,
+    }));
+
+  const mergedProjects = [...resumeGithubProjects, ...otherApprovedProjects].slice(0, 6);
+
   const content: ResumeContent = {
     header: {
       fullName: profile?.fullName || "weResume Candidate",
@@ -92,15 +131,7 @@ export async function buildResumeContentFromProfile(
         .filter(Boolean),
       provenance: e.provenance,
     })),
-    projects: projects.slice(0, 6).map((p) => ({
-      id: p.id,
-      title: p.title,
-      techStack: p.techStack,
-      bullets: [p.description],
-      repoUrl: p.repoUrl,
-      liveUrl: p.liveUrl,
-      provenance: p.provenance,
-    })),
+    projects: mergedProjects,
     skills: skills.map((s) => ({
       name: s.name,
       level: s.level,
@@ -166,7 +197,10 @@ export async function syncAndBuildLatestResume(
   const { syncedProviders } = await syncAllConnectedAccounts(userId);
   const store = getStore();
   const existingResumes = await store.listResumes(userId);
-  const targetResume = existingResumes[0];
+  const requestedRole = options?.targetRole?.trim();
+  const targetResume = requestedRole
+    ? existingResumes.find((r) => r.targetRole.toLowerCase() === requestedRole.toLowerCase())
+    : existingResumes[0];
 
   if (!targetResume) {
     const initial = await generateInitialResume(userId, options);
@@ -184,6 +218,12 @@ export async function syncAndBuildLatestResume(
         : "One-click rebuild from latest profile",
     content,
     approvalState: "approved",
+  });
+
+  await store.recordUsageLog(userId, {
+    actionType: "resume_gen",
+    units: 1,
+    metadata: { targetRole, versionId: updated.version.id },
   });
 
   return { ...updated, syncedProviders };

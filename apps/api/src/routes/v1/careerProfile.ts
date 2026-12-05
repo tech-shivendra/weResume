@@ -2,14 +2,17 @@ import { Router } from "express";
 import { z } from "zod";
 import {
   achievementInputSchema,
+  CENTRALIZED_RECORD_CATEGORIES,
   educationInputSchema,
   experienceInputSchema,
   projectInputSchema,
   skillInputSchema,
+  VERIFICATION_STATUSES,
 } from "@nova/shared";
 import { getStore } from "../../db/index.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError, validateBody } from "../../middleware/validate.js";
+import { ingestUserCareerKnowledge } from "../../services/knowledgeBaseService.js";
 import { getUnifiedProfile, recomputeReadiness } from "../../services/profileService.js";
 
 const router = Router();
@@ -215,5 +218,45 @@ router.delete("/achievements/:id", async (req, res, next) => {
     next(err);
   }
 });
+
+// Centralized Normalized Career Records & Conflict Control (Phase 5)
+router.get("/records", async (req, res, next) => {
+  try {
+    const catParam = typeof req.query.category === "string" ? req.query.category : undefined;
+    const category =
+      catParam && (CENTRALIZED_RECORD_CATEGORIES as readonly string[]).includes(catParam)
+        ? (catParam as (typeof CENTRALIZED_RECORD_CATEGORIES)[number])
+        : undefined;
+    const records = await getStore().listCareerRecords(req.auth!.userId, category);
+    res.json({ records });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch(
+  "/records/:id",
+  validateBody(
+    z.object({
+      title: z.string().trim().min(1).max(200).optional(),
+      description: z.string().trim().max(3000).optional(),
+      userApproved: z.boolean().optional(),
+      verificationStatus: z.enum(VERIFICATION_STATUSES).optional(),
+    }),
+  ),
+  async (req, res, next) => {
+    try {
+      const updated = await getStore().updateCareerRecord(req.auth!.userId, String(req.params.id), {
+        ...req.body,
+        userEdited: true,
+      });
+      if (!updated) throw new AppError(404, "Career record not found.");
+      await ingestUserCareerKnowledge(req.auth!.userId).catch(() => {});
+      res.json({ record: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 export default router;

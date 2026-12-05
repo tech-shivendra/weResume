@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
-import { isSupabaseConfigured } from "../lib/supabase";
+import { getMobileSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 import { handleSupabaseCloudFallback } from "../lib/supabaseCloudBackend";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
 
@@ -17,10 +17,35 @@ export function normalizeApiBaseUrl(rawUrl: string): string {
   return `${trimmed}/api/v1`;
 }
 
+export function isLocalhostOrPrivateUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(
+    url.trim(),
+  );
+}
+
 function resolveDefaultApiBaseUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_API_URL;
-  if (configured) return normalizeApiBaseUrl(configured);
-  // Only map localhost to 10.0.2.2 when explicitly running on an Android emulator
+  const configured =
+    process.env.EXPO_PUBLIC_API_URL?.trim() ||
+    (process.env as Record<string, string | undefined>).VITE_API_BASE_URL?.trim();
+  const isDevRuntime = typeof __DEV__ !== "undefined" ? __DEV__ : process.env.NODE_ENV !== "production";
+
+  if (configured) {
+    const normalized = normalizeApiBaseUrl(configured);
+    // In production APKs, never route traffic to device localhost or insecure non-local HTTP
+    if (!isDevRuntime && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(normalized)) {
+      return "";
+    }
+    if (!isDevRuntime && normalized.startsWith("http://") && !isLocalhostOrPrivateUrl(normalized)) {
+      return "";
+    }
+    return normalized;
+  }
+
+  if (!isDevRuntime) {
+    return "";
+  }
+
+  // Only map localhost to 10.0.2.2 in dev when explicitly running on an Android emulator
   if (Platform.OS === "android" && Constants.isDevice === false) {
     return "http://10.0.2.2:4000/api/v1";
   }
@@ -36,6 +61,48 @@ export function getApiBaseUrl(): string {
 }
 
 export const API_BASE_URL = resolveDefaultApiBaseUrl();
+
+export type ConnectivityStateLabel =
+  | "Backend connected"
+  | "Cloud connected"
+  | "Connecting to server"
+  | "Server unavailable"
+  | "Authentication required"
+  | "Configuration incomplete";
+
+export function formatConnectivityError(err: unknown): {
+  state: ConnectivityStateLabel;
+  message: string;
+} {
+  if (err instanceof ApiError) {
+    if (err.status === 401) {
+      return {
+        state: "Authentication required",
+        message: "Please sign in again to continue.",
+      };
+    }
+    if (err.status === 501 || err.code?.includes("UNCONFIGURED")) {
+      return {
+        state: "Configuration incomplete",
+        message: err.message || "This integration requires backend configuration.",
+      };
+    }
+    if (err.status === 0 || err.status >= 502) {
+      return {
+        state: "Server unavailable",
+        message: "Unable to reach the weResume backend service. Please retry shortly.",
+      };
+    }
+    return {
+      state: "Server unavailable",
+      message: err.message,
+    };
+  }
+  return {
+    state: "Server unavailable",
+    message: "Network request could not be completed. Check your internet connection and retry.",
+  };
+}
 
 export class ApiError extends Error {
   status: number;
@@ -61,16 +128,24 @@ export async function apiRequest<T>(
   const baseUrl = getApiBaseUrl();
   const { accessToken, refreshToken, setSession, clearSession } = useAuthStore.getState();
   const canUseSupabaseFallback = !options.skipAuth && Boolean(accessToken) && isSupabaseConfigured();
-  const isHttpLocal = baseUrl.startsWith("http://");
+  const isHttpLocal = Boolean(baseUrl) && isLocalhostOrPrivateUrl(baseUrl);
 
-  if (canUseSupabaseFallback && isHttpLocal && Date.now() < localApiSkipUntil) {
+  if (canUseSupabaseFallback && (!baseUrl || (isHttpLocal && Date.now() < localApiSkipUntil))) {
     try {
       return await handleSupabaseCloudFallback<T>(path, options);
     } catch (fbErr) {
       throw fbErr instanceof ApiError
         ? fbErr
-        : new ApiError(400, fbErr instanceof Error ? fbErr.message : "Cloud sync error.");
+        : new ApiError(503, fbErr instanceof Error ? fbErr.message : "Cloud sync error.");
     }
+  }
+
+  if (!baseUrl) {
+    throw new ApiError(
+      503,
+      "weResume production API server URL is not configured yet.",
+      "BACKEND_UNCONFIGURED",
+    );
   }
 
   const headers: Record<string, string> = {
@@ -111,7 +186,7 @@ export async function apiRequest<T>(
     const reason = err instanceof Error && err.name === "AbortError" ? "timed out" : "unreachable";
     throw new ApiError(
       0,
-      `Cannot reach weResume API (${baseUrl}) — request ${reason}.`,
+      `Server unavailable — request ${reason}.`,
       "NETWORK_UNREACHABLE",
     );
   } finally {
@@ -120,6 +195,7 @@ export async function apiRequest<T>(
 
   if (res.status === 401 && !options.skipAuth) {
     if (refreshToken && !options._retried) {
+      let refreshed = false;
       try {
         const refreshRes = await fetch(`${baseUrl}/auth/refresh`, {
           method: "POST",
@@ -127,16 +203,35 @@ export async function apiRequest<T>(
           body: JSON.stringify({ refreshToken }),
         });
         if (refreshRes.ok) {
-          const refreshed = (await refreshRes.json()) as {
+          const parsed = (await refreshRes.json()) as {
             accessToken: string;
             refreshToken?: string;
             user: MobileUserProfile;
           };
-          await setSession(refreshed.accessToken, refreshed.user, refreshed.refreshToken ?? refreshToken);
-          return apiRequest<T>(path, { ...options, _retried: true });
+          await setSession(parsed.accessToken, parsed.user, parsed.refreshToken ?? refreshToken);
+          refreshed = true;
         }
       } catch {
-        // Fall through to clearSession
+        // Fall through to Supabase direct HTTPS refresh below
+      }
+
+      if (!refreshed && isSupabaseConfigured()) {
+        const sb = getMobileSupabaseClient();
+        if (sb) {
+          const { data } = await sb.auth.refreshSession({ refresh_token: refreshToken });
+          if (data.session) {
+            await setSession(
+              data.session.access_token,
+              useAuthStore.getState().user,
+              data.session.refresh_token ?? refreshToken,
+            );
+            refreshed = true;
+          }
+        }
+      }
+
+      if (refreshed) {
+        return apiRequest<T>(path, { ...options, _retried: true });
       }
     }
     await clearSession();
@@ -162,13 +257,35 @@ export async function apiRequest<T>(
 }
 
 export const novaApi = {
-  checkHealth: (overrideUrl?: string) => {
+  checkHealth: async (overrideUrl?: string) => {
     resetApiAvailabilityCache();
     const target = overrideUrl ? normalizeApiBaseUrl(overrideUrl) : getApiBaseUrl();
-    return fetch(`${target}/health`, { headers: { Accept: "application/json" } }).then(async (r) => {
+    if (!target) {
+      throw new ApiError(503, "Backend API URL is not configured.", "BACKEND_UNCONFIGURED");
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const rootHealthUrl = `${target.replace(/\/api\/v1$/, "")}/api/health`;
+      let r = await fetch(rootHealthUrl, { headers: { Accept: "application/json" }, signal: controller.signal });
+      if (r.status === 404) {
+        r = await fetch(`${target}/health`, { headers: { Accept: "application/json" }, signal: controller.signal });
+      }
       if (!r.ok) throw new ApiError(r.status, `Health check failed (${r.status})`);
-      return (await r.json()) as { ok: boolean; databaseMode?: string; features?: Record<string, boolean> };
-    });
+      return (await r.json()) as {
+        ok: boolean;
+        apiAvailable?: boolean;
+        status?: string;
+        version?: string;
+        environment?: string;
+        timestamp?: string;
+        databaseMode?: string;
+        database?: { mode?: string; connected?: boolean };
+        features?: Record<string, boolean>;
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
   },
 
   requestEmailOtp: (email: string, fullName?: string, emailRedirectTo?: string) =>
@@ -223,7 +340,70 @@ export const novaApi = {
   addSkill: (input: { name: string; level: string }) =>
     apiRequest("/career-profile/skills", { method: "POST", body: JSON.stringify(input) }),
 
-  getIntegrations: () => apiRequest<{ integrations: Array<Record<string, any>> }>("/integrations"),
+  getIntegrations: () =>
+    apiRequest<{
+      integrations: Array<Record<string, any>>;
+      comingSoon?: Array<Record<string, any>>;
+    }>("/integrations"),
+
+  getGitHubRepositories: () =>
+    apiRequest<{
+      connected: boolean;
+      account: Record<string, any> | null;
+      dashboard: Record<string, any>;
+      repositories: Array<Record<string, any>>;
+    }>("/github/repositories"),
+
+  syncGitHubRepositories: () =>
+    apiRequest<{
+      repositories: Array<Record<string, any>>;
+      discoveredCount: number;
+      dashboard: Record<string, any>;
+    }>("/github/sync", { method: "POST", timeoutMs: 45000 }),
+
+  analyzeGitHubRepository: (repoId: string) =>
+    apiRequest<{
+      repository: Record<string, any>;
+      report: Record<string, any>;
+      dashboard: Record<string, any>;
+    }>(`/github/repositories/${repoId}/analyze`, { method: "POST", timeoutMs: 45000 }),
+
+  updateGitHubRepositorySelection: (
+    repoId: string,
+    patch: { includedInProfile?: boolean; includedInResume?: boolean; userApproved?: boolean },
+  ) =>
+    apiRequest<{ repository: Record<string, any>; dashboard: Record<string, any> }>(
+      `/github/repositories/${repoId}`,
+      { method: "PATCH", body: JSON.stringify(patch) },
+    ),
+
+  getAiContext: () =>
+    apiRequest<{
+      snapshot: {
+        contextJson: { careerProfile: Record<string, any>; updatedAt: string };
+        userNotes: string | null;
+        refreshedAt: string;
+      };
+      indexedNodesCount: number;
+      sources: string[];
+    }>("/ai/context"),
+
+  refreshAiContext: () =>
+    apiRequest<{ indexedNodes: number; snapshot: Record<string, any> }>("/ai/context/refresh", {
+      method: "POST",
+      timeoutMs: 30000,
+    }),
+
+  updateAiContext: (body: { careerInterests?: string[]; learningGoals?: string[]; userNotes?: string | null }) =>
+    apiRequest<{ snapshot: Record<string, any> }>("/ai/context", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  getCentralizedRecords: (category?: string) =>
+    apiRequest<{ records: Array<Record<string, any>> }>(
+      `/career-profile/records${category ? `?category=${encodeURIComponent(category)}` : ""}`,
+    ),
 
   connectIntegration: (provider: string, body: Record<string, unknown>) =>
     apiRequest<Record<string, any>>(`/integrations/${provider}/connect`, {
@@ -242,6 +422,112 @@ export const novaApi = {
 
   disconnectAccount: (accountId: string) =>
     apiRequest<Record<string, any>>(`/integrations/${accountId}`, { method: "DELETE" }),
+
+  getLinkedInStatus: () =>
+    apiRequest<{
+      configured: boolean;
+      status: "not_connected" | "connecting" | "connected" | "failed" | "expired";
+      connected: boolean;
+      identityOnly: boolean;
+      account: Record<string, any> | null;
+      identity: {
+        subjectId: string | null;
+        name: string | null;
+        email: string | null;
+        emailVerified: boolean | null;
+        picture: string | null;
+        profileUrl: string | null;
+        scopes: string[];
+        lastSyncedAt: string | null;
+        lastError: string | null;
+      } | null;
+    }>("/linkedin/status"),
+
+  startLinkedInOAuth: (redirectTo?: string) =>
+    apiRequest<{
+      requiresRedirect: boolean;
+      authorizationUrl: string | null;
+      account: Record<string, any>;
+    }>("/linkedin/start", {
+      method: "POST",
+      body: JSON.stringify(redirectTo ? { redirectTo } : {}),
+    }),
+
+  disconnectLinkedIn: () =>
+    apiRequest<{ disconnected: boolean }>("/linkedin/disconnect", { method: "POST" }),
+
+  uploadProfilePdfImport: (params: {
+    fileUri: string;
+    fileName: string;
+    mimeType?: string | null;
+    source?: "linkedin_pdf" | "resume_pdf";
+    consentAccepted: true;
+    autoStart?: boolean;
+  }) => {
+    const form = new FormData();
+    form.append("profilePdf", {
+      uri: params.fileUri,
+      name: params.fileName || "linkedin-profile.pdf",
+      type: params.mimeType || "application/pdf",
+    } as unknown as Blob);
+    form.append("source", params.source ?? "linkedin_pdf");
+    form.append("consentAccepted", "true");
+    form.append("autoStart", String(params.autoStart !== false));
+
+    return apiRequest<{ job: Record<string, any>; records: Array<Record<string, any>> }>(
+      "/profile-imports/upload",
+      {
+        method: "POST",
+        body: form,
+        timeoutMs: 50000,
+      },
+    );
+  },
+
+  submitProfileTextImport: (params: {
+    rawText: string;
+    source?: "linkedin_text" | "external_text";
+    consentAccepted: true;
+    autoStart?: boolean;
+  }) =>
+    apiRequest<{ job: Record<string, any>; records: Array<Record<string, any>> }>("/profile-imports/text", {
+      method: "POST",
+      body: JSON.stringify(params),
+      timeoutMs: 50000,
+    }),
+
+  getProfileImportJobs: () =>
+    apiRequest<{ jobs: Array<Record<string, any>> }>("/profile-imports/jobs"),
+
+  getProfileImportJob: (jobId: string) =>
+    apiRequest<{ job: Record<string, any>; records: Array<Record<string, any>> }>(
+      `/profile-imports/jobs/${jobId}`,
+    ),
+
+  updateProfileImportRecord: (
+    jobId: string,
+    recordId: string,
+    body: { reviewStatus?: "pending_review" | "accepted" | "edited" | "rejected"; normalizedValue?: Record<string, unknown> },
+  ) =>
+    apiRequest<{ record: Record<string, any> }>(`/profile-imports/jobs/${jobId}/records/${recordId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  approveProfileImportJob: (
+    jobId: string,
+    body: { recordIds?: string[]; acceptAllVerified?: boolean; minConfidence?: number },
+  ) =>
+    apiRequest<{ job: Record<string, any>; records: Array<Record<string, any>>; appliedCount: number }>(
+      `/profile-imports/jobs/${jobId}/approve`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
+
+  deleteProfileImportJob: (jobId: string) =>
+    apiRequest<{ deleted: boolean }>(`/profile-imports/jobs/${jobId}`, { method: "DELETE" }),
 
   getResumes: () => apiRequest<{ resumes: Array<Record<string, any>> }>("/resumes"),
 
@@ -299,20 +585,42 @@ export const novaApi = {
       body: JSON.stringify({ completed }),
     }),
 
-  getJobs: (params?: { q?: string; workMode?: string; employmentType?: string }) => {
+  getJobs: (params?: {
+    q?: string;
+    workMode?: string;
+    remoteType?: string;
+    employmentType?: string;
+    location?: string;
+    entryLevel?: boolean;
+    savedOnly?: boolean;
+    refresh?: boolean;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set("q", params.q);
     if (params?.workMode) qs.set("workMode", params.workMode);
+    if (params?.remoteType) qs.set("remoteType", params.remoteType);
     if (params?.employmentType) qs.set("employmentType", params.employmentType);
+    if (params?.location) qs.set("location", params.location);
+    if (params?.entryLevel) qs.set("entryLevel", "true");
+    if (params?.savedOnly) qs.set("savedOnly", "true");
+    if (params?.refresh) qs.set("refresh", "true");
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiRequest<Record<string, any>>(`/jobs${suffix}`);
   },
+
+  refreshJobs: (q?: string) =>
+    apiRequest<Record<string, any>>("/jobs/refresh", {
+      method: "POST",
+      body: JSON.stringify({ q }),
+    }),
 
   submitJob: (body: Record<string, unknown>) =>
     apiRequest<{ job: Record<string, any> }>("/jobs/submit", { method: "POST", body: JSON.stringify(body) }),
 
   toggleSaveJob: (jobId: string, save: boolean) =>
-    apiRequest(`/jobs/${jobId}/save`, { method: save ? "POST" : "DELETE" }),
+    apiRequest<{ saved: boolean; jobId?: string }>(`/jobs/${encodeURIComponent(jobId)}/save`, {
+      method: save ? "POST" : "DELETE",
+    }),
 
   getConversations: () => apiRequest<{ conversations: Array<Record<string, any>> }>("/ai/conversations"),
 

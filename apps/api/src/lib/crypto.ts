@@ -46,3 +46,7 @@ export function generatePkcePair(): { codeVerifier: string; codeChallenge: strin
 export function generateOAuthState(): string {
   return crypto.randomBytes(24).toString("hex");
 }
+
+export function generateOidcNonce(): string {
+  return crypto.randomBytes(24).toString("base64url");
+}

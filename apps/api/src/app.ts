@@ -3,16 +3,21 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { env } from "./config/env.js";
+import { getStore } from "./db/index.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import adminRouter from "./routes/v1/admin.js";
 import aiRouter from "./routes/v1/ai.js";
 import atsRouter from "./routes/v1/ats.js";
 import authRouter from "./routes/v1/auth.js";
 import careerProfileRouter from "./routes/v1/careerProfile.js";
 import dashboardInsightsRouter from "./routes/v1/dashboardInsights.js";
+import githubRouter from "./routes/v1/github.js";
 import integrationsRouter from "./routes/v1/integrations.js";
 import jobsRouter from "./routes/v1/jobs.js";
+import linkedinRouter from "./routes/v1/linkedin.js";
 import meRouter from "./routes/v1/me.js";
 import privacyRouter from "./routes/v1/privacy.js";
+import profileImportRouter from "./routes/v1/profileImport.js";
 import resumesRouter from "./routes/v1/resumes.js";
 
 export function createApp() {
@@ -39,23 +44,52 @@ export function createApp() {
     message: { error: "Rate limit exceeded for AI/ATS analysis. Please wait a moment." },
   });
 
-  app.get("/api/v1/health", (_req, res) => {
-    res.json({
-      ok: true,
+  const handleHealth = async (_req: express.Request, res: express.Response) => {
+    let dbConnected = false;
+    try {
+      await getStore().getAdminSettings();
+      dbConnected = true;
+    } catch {
+      dbConnected = false;
+    }
+    const status = dbConnected ? "healthy" : "degraded";
+    res.status(dbConnected ? 200 : 503).json({
+      ok: dbConnected,
+      apiAvailable: true,
+      status,
       service: "nova-api",
+      version: "2.0.0",
+      environment: env.nodeEnv,
+      timestamp: new Date().toISOString(),
       databaseMode: env.databaseMode,
+      database: {
+        mode: env.databaseMode,
+        connected: dbConnected,
+      },
       features: {
         geminiConfigured: Boolean(env.geminiApiKey),
         githubOAuthConfigured: Boolean(env.githubClientId && env.githubClientSecret),
         linkedinOidcConfigured: Boolean(env.linkedinClientId && env.linkedinClientSecret),
+        adzunaConfigured: Boolean(env.adzunaAppId && env.adzunaAppKey),
         redisQueueConfigured: Boolean(env.redisUrl),
       },
     });
+  };
+
+  app.get("/api/health", (req, res) => {
+    void handleHealth(req, res);
+  });
+  app.get("/api/v1/health", (req, res) => {
+    void handleHealth(req, res);
   });
 
   app.use("/api/v1/auth", authLimiter, authRouter);
   app.use("/api/v1/me", meRouter);
   app.use("/api/v1/integrations", integrationsRouter);
+  app.use("/api/v1/github", expensiveLimiter, githubRouter);
+  app.use("/api/v1/admin", adminRouter);
+  app.use("/api/v1/linkedin", linkedinRouter);
+  app.use("/api/v1/profile-imports", expensiveLimiter, profileImportRouter);
   app.use("/api/v1/career-profile", careerProfileRouter);
   app.use("/api/v1", dashboardInsightsRouter);
   app.use("/api/v1/resumes", resumesRouter);

@@ -1,11 +1,22 @@
 import type {
   AtsAnalysisResult,
+  CareerContextDocument,
+  CentralizedRecordCategory,
   ConnectionStatus,
+  GitHubProjectIntelligenceReport,
+  GitHubUserRole,
   PlatformProvider,
+  ProfileImportCategory,
+  ProfileImportJobStatus,
+  ProfileImportRecordStatus,
+  ProfileImportSource,
   ProvenanceType,
   ReadinessResult,
   ResumeContent,
   SkillLevel,
+  StructuredProfileExtraction,
+  SyncLifecycleState,
+  VerificationStatus,
 } from "@nova/shared";
 
 export interface ProfileRecord {
@@ -14,6 +25,7 @@ export interface ProfileRecord {
   email: string | null;
   avatarUrl: string | null;
   headline: string | null;
+  role?: "user" | "admin";
   onboardingStep: number;
   onboardingCompletedAt: string | null;
   deletedAt: string | null;
@@ -44,6 +56,9 @@ export interface ConnectedAccountRecord {
   usernameOrUrl: string | null;
   authMode: "oauth" | "public_handle" | "profile_url" | "manual_verified";
   status: ConnectionStatus;
+  syncState?: SyncLifecycleState;
+  cursorOrEtag?: string | null;
+  lastIncrementalSyncAt?: string | null;
   scopes: string[];
   metadata: Record<string, unknown>;
   lastSyncedAt: string | null;
@@ -83,9 +98,50 @@ export interface CareerProfileRecord {
   id: string;
   userId: string;
   summary: string | null;
+  languages: Array<{ name: string; proficiency?: string | null }>;
   readinessScore: number;
   readinessBreakdown: ReadinessResult | Record<string, never>;
   lastComputedAt: string | null;
+}
+
+export interface ProfileImportJobRecord {
+  id: string;
+  userId: string;
+  source: ProfileImportSource;
+  status: ProfileImportJobStatus;
+  consentAccepted: boolean;
+  consentAcceptedAt: string | null;
+  fileName: string | null;
+  fileMimeType: string | null;
+  fileSizeBytes: number | null;
+  rawCharCount: number;
+  transientInputText: string | null;
+  structuredPayload: Partial<StructuredProfileExtraction> | Record<string, never>;
+  missingCategories: string[];
+  warnings: string[];
+  errorMessage: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProfileImportRecordRow {
+  id: string;
+  jobId: string;
+  userId: string;
+  category: ProfileImportCategory;
+  originalValue: string;
+  normalizedValue: unknown;
+  source: ProfileImportSource;
+  confidenceScore: number;
+  reviewStatus: ProfileImportRecordStatus;
+  isDuplicate: boolean;
+  duplicateOf: string | null;
+  duplicateReason: string | null;
+  warnings: string[];
+  appliedEntityId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ExperienceRecord {
@@ -232,10 +288,48 @@ export interface AtsAnalysisRecord {
   createdAt: string;
 }
 
+export type JobProviderSource = "adzuna" | "greenhouse" | "lever" | "remotive" | "user_submitted";
+export type JobRemoteType = "remote" | "hybrid" | "onsite" | "flexible" | "unknown";
+
 export interface JobListingRecord {
   id: string;
   userId: string | null;
-  sourceType: "authorized_api" | "user_submitted" | "dev_sample";
+  sourceType: "authorized_api" | "user_submitted";
+  externalId: string | null;
+  title: string;
+  company: string;
+  location: string;
+  remoteType: JobRemoteType;
+  workMode: "remote" | "hybrid" | "onsite" | "flexible";
+  employmentType: "internship" | "full_time" | "part_time" | "contract";
+  requiredSkills: string[];
+  requirements: string[];
+  description: string;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  currency: string | null;
+  postedAt: string | null;
+  expiresAt: string | null;
+  source: JobProviderSource;
+  sourceUrl: string | null;
+  applyUrl: string | null;
+  isVerified: boolean;
+  lastFetchedAt: string | null;
+  createdAt: string;
+}
+
+export interface JobListingFilterInput {
+  q?: string;
+  workMode?: string;
+  remoteType?: string;
+  employmentType?: string;
+  location?: string;
+  minSalary?: number;
+  postedDays?: number;
+  includeExpired?: boolean;
+}
+
+export interface CreateSubmittedJobInput {
   title: string;
   company: string;
   location: string;
@@ -243,8 +337,55 @@ export interface JobListingRecord {
   employmentType: "internship" | "full_time" | "part_time" | "contract";
   requiredSkills: string[];
   description: string;
-  applyUrl: string | null;
-  createdAt: string;
+  applyUrl?: string | null;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  currency?: string | null;
+}
+
+export type UpsertAggregatedJobInput = Omit<JobListingRecord, "id" | "userId" | "createdAt">;
+
+export function matchesJobFilters(job: JobListingRecord, filters?: JobListingFilterInput): boolean {
+  if (!filters?.includeExpired && job.expiresAt) {
+    const expMs = Date.parse(job.expiresAt);
+    if (!Number.isNaN(expMs) && expMs <= Date.now()) return false;
+  }
+  if (filters?.workMode && filters.workMode !== "all" && job.workMode !== filters.workMode) {
+    return false;
+  }
+  if (filters?.remoteType && filters.remoteType !== "all" && job.remoteType !== filters.remoteType) {
+    return false;
+  }
+  if (filters?.employmentType && filters.employmentType !== "all" && job.employmentType !== filters.employmentType) {
+    return false;
+  }
+  if (filters?.location) {
+    const locQuery = filters.location.trim().toLowerCase();
+    if (locQuery && !`${job.location} ${job.remoteType}`.toLowerCase().includes(locQuery)) {
+      return false;
+    }
+  }
+  if (typeof filters?.minSalary === "number" && Number.isFinite(filters.minSalary) && filters.minSalary > 0) {
+    const ceiling = job.salaryMax ?? job.salaryMin;
+    if (ceiling === null || ceiling < filters.minSalary) {
+      return false;
+    }
+  }
+  if (typeof filters?.postedDays === "number" && Number.isFinite(filters.postedDays) && filters.postedDays > 0) {
+    const postedMs = Date.parse(job.postedAt ?? job.createdAt);
+    const cutoffMs = Date.now() - filters.postedDays * 86_400_000;
+    if (!Number.isNaN(postedMs) && postedMs < cutoffMs) {
+      return false;
+    }
+  }
+  if (filters?.q) {
+    const q = filters.q.trim().toLowerCase();
+    if (q) {
+      const hay = `${job.title} ${job.company} ${job.location} ${job.source} ${job.requiredSkills.join(" ")} ${job.requirements.join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+  }
+  return true;
 }
 
 export interface CareerRoadmapRecord {
@@ -290,8 +431,112 @@ export interface OAuthStateRecord {
   userId: string | null;
   provider: string;
   codeVerifier: string;
+  nonce?: string | null;
   redirectTo: string | null;
   expiresAt: string;
+}
+
+export interface GitHubRepositoryRecord {
+  id: string;
+  userId: string;
+  externalId: string;
+  fullName: string;
+  name: string;
+  description: string | null;
+  htmlUrl: string;
+  homepage: string | null;
+  visibility: "public" | "private";
+  primaryLanguage: string | null;
+  topics: string[];
+  stars: number;
+  forks: number;
+  userRole: GitHubUserRole;
+  commitCount: number;
+  prCount: number;
+  repoCreatedAt: string | null;
+  repoUpdatedAt: string | null;
+  lastAnalyzedAt: string | null;
+  includedInProfile: boolean;
+  includedInResume: boolean;
+  analysisReport: GitHubProjectIntelligenceReport | null;
+  fileTreeSummary: string[];
+  evidenceUrls: string[];
+  userApproved: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CareerRecordRow {
+  id: string;
+  userId: string;
+  category: CentralizedRecordCategory;
+  title: string;
+  description: string;
+  sourcePlatform: string;
+  sourceUrl: string | null;
+  externalRecordId: string | null;
+  evidence: string[];
+  confidence: number;
+  verificationStatus: VerificationStatus;
+  firstObservedAt: string;
+  lastUpdatedAt: string;
+  userApproved: boolean;
+  userEdited: boolean;
+  conflictFlagged: boolean;
+  changeHistory: Array<{ changedAt: string; source: string; summary: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeNodeRecord {
+  id: string;
+  userId: string;
+  sourceRecordId: string | null;
+  sourcePlatform: string;
+  sourceType: string;
+  title: string;
+  content: string;
+  metadata: Record<string, unknown>;
+  embedding: number[] | null;
+  relevanceWeight: number;
+  userApproved: boolean;
+  sourceUpdatedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CareerContextSnapshotRecord {
+  id: string;
+  userId: string;
+  contextJson: CareerContextDocument;
+  userNotes: string | null;
+  refreshedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminSettingsRecord {
+  id: string;
+  enabledProviders: Record<string, boolean>;
+  geminiModel: string;
+  dailyAiRequestLimit: number;
+  dailyRepoAnalysisLimit: number;
+  dailySyncLimit: number;
+  syncIntervalMinutes: number;
+  featureFlags: Record<string, boolean>;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface UsageLogRecord {
+  id: string;
+  userId: string;
+  actionType: "ai_chat" | "ai_import" | "repo_analysis" | "resume_gen" | "ats_check" | "platform_sync" | "embedding";
+  provider: string | null;
+  units: number;
+  tokensUsed: number;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface NovaStore {
@@ -324,6 +569,9 @@ export interface NovaStore {
     usernameOrUrl?: string | null;
     authMode: ConnectedAccountRecord["authMode"];
     status: ConnectionStatus;
+    syncState?: SyncLifecycleState;
+    cursorOrEtag?: string | null;
+    lastIncrementalSyncAt?: string | null;
     scopes?: string[];
     metadata?: Record<string, unknown>;
     lastSyncedAt?: string | null;
@@ -343,7 +591,7 @@ export interface NovaStore {
 
   // Career Profile & Sub-entities
   getCareerProfile(userId: string): Promise<CareerProfileRecord>;
-  updateCareerProfile(userId: string, patch: { summary?: string | null; readinessScore?: number; readinessBreakdown?: ReadinessResult; lastComputedAt?: string }): Promise<CareerProfileRecord>;
+  updateCareerProfile(userId: string, patch: { summary?: string | null; languages?: Array<{ name: string; proficiency?: string | null }>; readinessScore?: number; readinessBreakdown?: ReadinessResult; lastComputedAt?: string }): Promise<CareerProfileRecord>;
 
   listExperiences(userId: string): Promise<ExperienceRecord[]>;
   createExperience(userId: string, input: Omit<ExperienceRecord, "id" | "userId" | "createdAt" | "updatedAt">): Promise<ExperienceRecord>;
@@ -393,9 +641,11 @@ export interface NovaStore {
   getAtsAnalysis(userId: string, id: string): Promise<AtsAnalysisRecord | null>;
 
   // Jobs
-  listJobs(userId: string, filters?: { q?: string; workMode?: string; employmentType?: string; includeDevSamples?: boolean }): Promise<JobListingRecord[]>;
+  listJobs(userId: string, filters?: JobListingFilterInput): Promise<JobListingRecord[]>;
   getJob(userId: string, jobId: string): Promise<JobListingRecord | null>;
-  createSubmittedJob(userId: string, input: Omit<JobListingRecord, "id" | "userId" | "sourceType" | "createdAt">): Promise<JobListingRecord>;
+  createSubmittedJob(userId: string, input: CreateSubmittedJobInput): Promise<JobListingRecord>;
+  upsertAggregatedJobs(jobs: UpsertAggregatedJobInput[]): Promise<number>;
+  purgeExpiredJobs(nowIso?: string): Promise<number>;
   listSavedJobIds(userId: string): Promise<string[]>;
   saveJob(userId: string, jobId: string): Promise<void>;
   unsaveJob(userId: string, jobId: string): Promise<void>;
@@ -412,6 +662,145 @@ export interface NovaStore {
   deleteAiConversation(userId: string, conversationId: string): Promise<boolean>;
   addAiMessage(userId: string, input: Omit<AiMessageRecord, "id" | "userId" | "createdAt">): Promise<AiMessageRecord>;
 
+  // AI Profile Imports
+  createProfileImportJob(
+    userId: string,
+    input: {
+      source: ProfileImportSource;
+      status: ProfileImportJobStatus;
+      consentAccepted: boolean;
+      consentAcceptedAt: string | null;
+      fileName?: string | null;
+      fileMimeType?: string | null;
+      fileSizeBytes?: number | null;
+      rawCharCount: number;
+      transientInputText?: string | null;
+    },
+  ): Promise<ProfileImportJobRecord>;
+  getProfileImportJob(userId: string, jobId: string): Promise<ProfileImportJobRecord | null>;
+  listProfileImportJobs(userId: string, limit?: number): Promise<ProfileImportJobRecord[]>;
+  updateProfileImportJob(
+    userId: string,
+    jobId: string,
+    patch: Partial<
+      Pick<
+        ProfileImportJobRecord,
+        | "status"
+        | "transientInputText"
+        | "structuredPayload"
+        | "missingCategories"
+        | "warnings"
+        | "errorMessage"
+        | "completedAt"
+      >
+    >,
+  ): Promise<ProfileImportJobRecord | null>;
+  deleteProfileImportJob(userId: string, jobId: string): Promise<boolean>;
+  replaceProfileImportRecords(
+    userId: string,
+    jobId: string,
+    records: Array<
+      Omit<ProfileImportRecordRow, "id" | "jobId" | "userId" | "createdAt" | "updatedAt">
+    >,
+  ): Promise<ProfileImportRecordRow[]>;
+  listProfileImportRecords(userId: string, jobId: string): Promise<ProfileImportRecordRow[]>;
+  getProfileImportRecord(userId: string, jobId: string, recordId: string): Promise<ProfileImportRecordRow | null>;
+  updateProfileImportRecord(
+    userId: string,
+    jobId: string,
+    recordId: string,
+    patch: Partial<
+      Pick<ProfileImportRecordRow, "reviewStatus" | "normalizedValue" | "appliedEntityId" | "warnings">
+    >,
+  ): Promise<ProfileImportRecordRow | null>;
+
   // Privacy Export & Delete
   deleteUserAndAllData(userId: string): Promise<void>;
+
+  // weResume 2.0: Role, GitHub Intelligence, Centralized Records, Knowledge Base, Admin & Quotas
+  setUserRole(userId: string, role: "user" | "admin"): Promise<void>;
+  upsertGitHubRepository(
+    userId: string,
+    input: Omit<GitHubRepositoryRecord, "id" | "userId" | "createdAt" | "updatedAt">,
+  ): Promise<GitHubRepositoryRecord>;
+  listGitHubRepositories(userId: string): Promise<GitHubRepositoryRecord[]>;
+  getGitHubRepository(userId: string, repoId: string): Promise<GitHubRepositoryRecord | null>;
+  updateGitHubRepository(
+    userId: string,
+    repoId: string,
+    patch: Partial<
+      Pick<
+        GitHubRepositoryRecord,
+        | "includedInProfile"
+        | "includedInResume"
+        | "userApproved"
+        | "analysisReport"
+        | "lastAnalyzedAt"
+        | "fileTreeSummary"
+        | "evidenceUrls"
+        | "userRole"
+        | "commitCount"
+        | "prCount"
+      >
+    >,
+  ): Promise<GitHubRepositoryRecord | null>;
+  upsertCareerRecord(
+    userId: string,
+    input: {
+      category: CentralizedRecordCategory;
+      title: string;
+      description: string;
+      sourcePlatform: string;
+      sourceUrl?: string | null;
+      externalRecordId?: string | null;
+      evidence: string[];
+      confidence: number;
+      verificationStatus: VerificationStatus;
+      userApproved: boolean;
+    },
+  ): Promise<{ record: CareerRecordRow; conflictDetected: boolean; preservedUserEdit: boolean }>;
+  listCareerRecords(userId: string, category?: CentralizedRecordCategory): Promise<CareerRecordRow[]>;
+  updateCareerRecord(
+    userId: string,
+    id: string,
+    patch: Partial<Pick<CareerRecordRow, "title" | "description" | "userApproved" | "userEdited" | "verificationStatus">>,
+  ): Promise<CareerRecordRow | null>;
+  upsertKnowledgeNode(
+    userId: string,
+    input: Omit<KnowledgeNodeRecord, "id" | "userId" | "createdAt" | "updatedAt">,
+  ): Promise<KnowledgeNodeRecord>;
+  listKnowledgeNodes(userId: string): Promise<KnowledgeNodeRecord[]>;
+  searchKnowledgeNodes(
+    userId: string,
+    queryEmbedding: number[] | null,
+    limit?: number,
+  ): Promise<Array<KnowledgeNodeRecord & { similarity?: number }>>;
+  deleteKnowledgeNodesByPlatform(userId: string, platform: string): Promise<void>;
+  getCareerContextSnapshot(userId: string): Promise<CareerContextSnapshotRecord | null>;
+  upsertCareerContextSnapshot(
+    userId: string,
+    input: { contextJson: CareerContextDocument; userNotes?: string | null; refreshedAt: string },
+  ): Promise<CareerContextSnapshotRecord>;
+  getAdminSettings(): Promise<AdminSettingsRecord>;
+  updateAdminSettings(
+    patch: Partial<Omit<AdminSettingsRecord, "id" | "updatedAt" | "updatedBy">>,
+    adminUserId: string,
+  ): Promise<AdminSettingsRecord>;
+  recordUsageLog(
+    userId: string,
+    input: {
+      actionType: UsageLogRecord["actionType"];
+      provider?: string | null;
+      units?: number;
+      tokensUsed?: number;
+      metadata?: Record<string, unknown>;
+    },
+  ): Promise<void>;
+  getUsageSummary(
+    userId: string,
+    sinceIso: string,
+  ): Promise<{ byAction: Record<string, { units: number; tokensUsed: number }> }>;
+  getGlobalUsageMetrics(
+    sinceIso: string,
+  ): Promise<{ totalRequests: number; totalTokens: number; activeUsersCount: number; byAction: Record<string, { units: number; tokensUsed: number }> }>;
 }

@@ -1,7 +1,19 @@
 import { env } from "../config/env.js";
 import { getStore } from "../db/index.js";
 import type { ConnectedAccountRecord } from "../db/types.js";
-import { decryptSecret, encryptSecret, generateOAuthState, generatePkcePair } from "../lib/crypto.js";
+import {
+  decryptSecret,
+  encryptSecret,
+  generateOAuthState,
+  generateOidcNonce,
+  generatePkcePair,
+} from "../lib/crypto.js";
+import {
+  exchangeLinkedInAuthorizationCode,
+  fetchLinkedInUserInfo,
+  LINKEDIN_AUTH_URL,
+  verifyLinkedInIdToken,
+} from "../lib/linkedinOidc.js";
 import { AppError } from "../middleware/validate.js";
 import {
   PLATFORM_DESCRIPTORS,
@@ -19,12 +31,14 @@ export class LinkedInConnector implements PlatformConnector {
 
     if (env.linkedinClientId && env.linkedinClientSecret && input.authMode !== "profile_url") {
       const state = generateOAuthState();
+      const nonce = generateOidcNonce();
       const { codeVerifier } = generatePkcePair();
       await store.saveOAuthState({
         state,
         userId: input.userId,
         provider: "linkedin",
         codeVerifier,
+        nonce,
         redirectTo: input.redirectTo ?? null,
         expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
       });
@@ -36,12 +50,13 @@ export class LinkedInConnector implements PlatformConnector {
         scopes: ["openid", "profile", "email"],
       });
 
-      const url = new URL("https://www.linkedin.com/oauth/v2/authorization");
+      const url = new URL(LINKEDIN_AUTH_URL);
       url.searchParams.set("response_type", "code");
       url.searchParams.set("client_id", env.linkedinClientId);
       url.searchParams.set("redirect_uri", env.linkedinRedirectUri);
       url.searchParams.set("scope", "openid profile email");
       url.searchParams.set("state", state);
+      url.searchParams.set("nonce", nonce);
 
       return {
         requiresRedirect: true,
@@ -82,84 +97,70 @@ export class LinkedInConnector implements PlatformConnector {
     };
   }
 
-  async authorize(params: { code: string; state: string; codeVerifier: string; userId: string }): Promise<ConnectedAccountRecord> {
-    if (!env.linkedinClientId || !env.linkedinClientSecret) {
-      throw new AppError(500, "LinkedIn OIDC is not configured on this backend.");
-    }
-
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
+  async authorize(params: {
+    code: string;
+    state: string;
+    codeVerifier: string;
+    nonce?: string | null;
+    userId: string;
+  }): Promise<ConnectedAccountRecord> {
+    const tokenData = await exchangeLinkedInAuthorizationCode({
       code: params.code,
-      redirect_uri: env.linkedinRedirectUri,
-      client_id: env.linkedinClientId,
-      client_secret: env.linkedinClientSecret,
+      redirectUri: env.linkedinRedirectUri,
     });
 
-    const tokenRes = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-    });
-    const tokenJson = (await tokenRes.json()) as {
-      access_token?: string;
-      expires_in?: number;
-      error?: string;
-      error_description?: string;
-    };
-
-    if (!tokenRes.ok || !tokenJson.access_token) {
-      throw new AppError(400, tokenJson.error_description || tokenJson.error || "LinkedIn token exchange failed.");
-    }
+    const idClaims = tokenData.idToken
+      ? await verifyLinkedInIdToken({
+          idToken: tokenData.idToken,
+          expectedNonce: params.nonce,
+        })
+      : null;
 
     const store = getStore();
-    const userInfo = await this.fetchProfile(
-      {
-        id: "",
-        userId: params.userId,
-        provider: "linkedin",
-        externalUserId: null,
-        usernameOrUrl: null,
-        authMode: "oauth",
-        status: "pending",
-        scopes: ["openid", "profile", "email"],
-        metadata: {},
-        lastSyncedAt: null,
-        lastError: null,
-        createdAt: "",
-        updatedAt: "",
-      },
-      tokenJson.access_token,
-    );
+    const userInfo = await fetchLinkedInUserInfo(tokenData.accessToken);
+    if (idClaims && userInfo.sub && userInfo.sub !== idClaims.sub) {
+      throw new AppError(401, "LinkedIn subject identifier mismatch.", "INVALID_ID_TOKEN");
+    }
+
+    const subjectId = idClaims?.sub ?? String(userInfo.sub ?? "");
+    const resolvedName = userInfo.name ?? idClaims?.name ?? null;
+    const resolvedEmail = userInfo.email ?? idClaims?.email ?? null;
+    const resolvedPicture = userInfo.picture ?? idClaims?.picture ?? null;
 
     const account = await store.upsertConnectedAccount(params.userId, {
       provider: "linkedin",
-      externalUserId: String(userInfo.sub ?? ""),
-      usernameOrUrl: String(userInfo.name ?? userInfo.email ?? "LinkedIn Member"),
+      externalUserId: subjectId || null,
+      usernameOrUrl: String(resolvedName ?? resolvedEmail ?? "LinkedIn Member"),
       authMode: "oauth",
       status: "connected",
-      scopes: ["openid", "profile", "email"],
+      scopes: (tokenData.scope ?? "openid profile email").split(/\s+/).filter(Boolean),
       metadata: {
-        name: userInfo.name ?? null,
-        email: userInfo.email ?? null,
-        picture: userInfo.picture ?? null,
+        name: resolvedName,
+        email: resolvedEmail,
+        emailVerified: userInfo.email_verified ?? idClaims?.email_verified ?? null,
+        picture: resolvedPicture,
+        oidcSubject: subjectId || null,
+        oidcIssuer: idClaims?.iss ?? null,
         identityOnly: true,
+        apiNotice:
+          "LinkedIn Sign In with OpenID Connect grants identity only. Use PDF/Text Import for full career history.",
       },
       lastSyncedAt: new Date().toISOString(),
       lastError: null,
     });
 
-    const encrypted = encryptSecret(tokenJson.access_token);
+    const encrypted = encryptSecret(tokenData.accessToken);
     await store.saveEncryptedCredential(params.userId, account.id, {
       ...encrypted,
-      expiresAt: tokenJson.expires_in ? new Date(Date.now() + tokenJson.expires_in * 1000).toISOString() : null,
+      expiresAt: tokenData.expiresIn ? new Date(Date.now() + tokenData.expiresIn * 1000).toISOString() : null,
     });
 
     // Update avatar/name if granted and not yet set
     const profile = await store.getProfile(params.userId);
     if (profile) {
       await store.updateProfile(params.userId, {
-        fullName: profile.fullName || (typeof userInfo.name === "string" ? userInfo.name : null),
-        avatarUrl: profile.avatarUrl || (typeof userInfo.picture === "string" ? userInfo.picture : null),
+        fullName: profile.fullName || (typeof resolvedName === "string" ? resolvedName : null),
+        avatarUrl: profile.avatarUrl || (typeof resolvedPicture === "string" ? resolvedPicture : null),
       });
     }
 

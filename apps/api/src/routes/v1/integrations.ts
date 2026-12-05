@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { connectPlatformSchema } from "@nova/shared";
 import { env } from "../../config/env.js";
-import { getConnector, listPlatformDescriptors } from "../../connectors/registry.js";
+import {
+  getConnector,
+  integrationManager,
+  listComingSoonDescriptors,
+  listPlatformDescriptors,
+} from "../../connectors/registry.js";
 import { getStore } from "../../db/index.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { AppError, validateBody } from "../../middleware/validate.js";
@@ -45,11 +50,19 @@ router.get("/:provider/callback", async (req, res, next) => {
     }
 
     if (!stateRec || !stateRec.userId) {
-      throw new AppError(400, "Invalid or expired OAuth state.");
+      throw new AppError(400, "Invalid or expired OAuth state.", "INVALID_OAUTH_STATE");
     }
 
     if (oauthError) {
-      throw new AppError(400, oauthErrorDescription || oauthError || "OAuth authorization failed.");
+      const msg = oauthErrorDescription || oauthError || "OAuth authorization cancelled or failed.";
+      if (stateRec.redirectTo && isAllowedRedirectUri(stateRec.redirectTo)) {
+        const target = new URL(stateRec.redirectTo);
+        target.searchParams.set("provider", provider);
+        target.searchParams.set("error", msg);
+        res.redirect(target.toString());
+        return;
+      }
+      throw new AppError(400, msg, "OAUTH_CANCELLED");
     }
 
     const connector = getConnector(provider);
@@ -57,6 +70,7 @@ router.get("/:provider/callback", async (req, res, next) => {
       code,
       state,
       codeVerifier: stateRec.codeVerifier,
+      nonce: stateRec.nonce ?? null,
       userId: stateRec.userId,
     });
 
@@ -87,13 +101,21 @@ router.use(requireAuth);
 
 router.get("/", async (req, res, next) => {
   try {
-    const accounts = await getStore().listConnectedAccounts(req.auth!.userId);
+    const store = getStore();
+    const [accounts, settings] = await Promise.all([
+      store.listConnectedAccounts(req.auth!.userId),
+      store.getAdminSettings(),
+    ]);
     const byProvider = new Map(accounts.map((a) => [a.provider, a]));
     const integrations = listPlatformDescriptors().map((desc) => ({
       ...desc,
+      enabledByAdmin: settings.enabledProviders[desc.provider] !== false,
       account: byProvider.get(desc.provider) ?? null,
     }));
-    res.json({ integrations });
+    res.json({
+      integrations,
+      comingSoon: listComingSoonDescriptors(),
+    });
   } catch (err) {
     next(err);
   }
@@ -121,9 +143,11 @@ router.post("/:provider/connect", validateBody(connectPlatformSchema), async (re
   try {
     const provider = String(req.params.provider);
     const connector = getConnector(provider);
+    await integrationManager.ensureProviderEnabled(provider);
     const body = req.body as {
       handleOrUrl?: string;
       authMode?: "oauth" | "public_handle" | "profile_url" | "manual_verified";
+      includePrivateRepos?: boolean;
       redirectTo?: string;
       manualStats?: Record<string, unknown>;
     };
@@ -136,6 +160,7 @@ router.post("/:provider/connect", validateBody(connectPlatformSchema), async (re
       userId: req.auth!.userId,
       handleOrUrl: body.handleOrUrl,
       authMode: body.authMode,
+      includePrivateRepos: body.includePrivateRepos,
       redirectTo: body.redirectTo,
       manualStats: body.manualStats,
     });
@@ -197,8 +222,7 @@ router.delete("/:accountId", async (req, res, next) => {
     if (!account) {
       throw new AppError(404, "Connected account not found.");
     }
-    const connector = getConnector(account.provider);
-    await connector.disconnect(account);
+    await integrationManager.disconnectAndDelete(account);
     res.json({ disconnected: true, provider: account.provider });
   } catch (err) {
     next(err);

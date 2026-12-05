@@ -71,7 +71,9 @@ export default function HomeDashboardScreen() {
             {error instanceof Error ? error.message : "Check your connection and try again."}
           </Text>
           <SecondaryButton title="Retry" onPress={() => void refetch()} />
-          <SecondaryButton title="Configure API Server" onPress={() => setServerModalOpen(true)} />
+          {__DEV__ ? (
+            <SecondaryButton title="Developer Diagnostics" onPress={() => setServerModalOpen(true)} />
+          ) : null}
         </NovaCard>
         <ApiServerModal
           visible={serverModalOpen}
