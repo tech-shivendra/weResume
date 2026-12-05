@@ -2,11 +2,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Print from "expo-print";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { FilterPill, PrimaryButton } from "../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow } from "../src/components/NovaCard";
 import { NovaScreen } from "../src/components/NovaScreen";
+import { runGuardedUiAction } from "../src/lib/uiError";
 import { novaApi } from "../src/services/apiClient";
 import { novaColors, novaFonts } from "../src/theme/tokens";
 
@@ -78,6 +79,9 @@ export default function ResumePreviewScreen() {
   const params = useLocalSearchParams<{ resumeId?: string }>();
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [approvingSuggestion, setApprovingSuggestion] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const approveLockRef = useRef(false);
 
   const resumesQuery = useQuery({
     queryKey: ["resumes"],
@@ -118,11 +122,20 @@ export default function ResumePreviewScreen() {
 
   async function handleApproveSuggestion(suggestionId: string) {
     if (!resume) return;
-    await novaApi.resolveSuggestion(resume.id, suggestionId, { action: "accept" });
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["resume-detail", resume.id] }),
-      queryClient.invalidateQueries({ queryKey: ["resumes"] }),
-    ]);
+    await runGuardedUiAction({
+      lockRef: approveLockRef,
+      setBusy: setApprovingSuggestion,
+      setError: setActionError,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not approve this resume suggestion right now.",
+      action: async () => {
+        await novaApi.resolveSuggestion(resume.id, suggestionId, { action: "accept" });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["resume-detail", resume.id] }),
+          queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+        ]);
+      },
+    });
   }
 
   if (resumesQuery.isLoading || detailQuery.isLoading) {
@@ -251,9 +264,12 @@ export default function ResumePreviewScreen() {
           <Text style={styles.docBody}>
             Evidence: {suggestions[0]!.sourceLabel}
           </Text>
+          {actionError ? <Text style={styles.errorText}>{actionError}</Text> : null}
           <PrimaryButton
             title="Approve & save new version"
             onPress={() => void handleApproveSuggestion(suggestions[0]!.id)}
+            loading={approvingSuggestion}
+            disabled={approvingSuggestion}
           />
         </NovaCard>
       ) : null}
@@ -332,5 +348,10 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 15,
     color: novaColors.textSecondary,
+  },
+  errorText: {
+    fontFamily: novaFonts.medium,
+    fontSize: 11.5,
+    color: novaColors.danger,
   },
 });

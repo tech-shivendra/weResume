@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
 import { NovaCard, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
 import { NovaScreen } from "../src/components/NovaScreen";
+import { runGuardedUiAction } from "../src/lib/uiError";
 import { novaApi } from "../src/services/apiClient";
 import { novaColors, novaFonts } from "../src/theme/tokens";
 
@@ -12,6 +13,10 @@ export default function CareerInsightsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [generating, setGenerating] = useState(false);
+  const [togglingTask, setTogglingTask] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const planLockRef = useRef(false);
+  const taskLockRef = useRef(false);
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["insights"],
@@ -19,18 +24,31 @@ export default function CareerInsightsScreen() {
   });
 
   async function handleGeneratePlan(planType: "7_day" | "30_day" | "interview") {
-    setGenerating(true);
-    try {
-      await novaApi.generateRoadmap(planType);
-      await queryClient.invalidateQueries({ queryKey: ["insights"] });
-    } finally {
-      setGenerating(false);
-    }
+    await runGuardedUiAction({
+      lockRef: planLockRef,
+      setBusy: setGenerating,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not generate a roadmap right now. Please try again.",
+      action: async () => {
+        await novaApi.generateRoadmap(planType);
+        await queryClient.invalidateQueries({ queryKey: ["insights"] });
+      },
+    });
   }
 
   async function handleToggleTask(taskId: string, completed: boolean) {
-    await novaApi.toggleRoadmapTask(taskId, !completed);
-    await queryClient.invalidateQueries({ queryKey: ["insights"] });
+    await runGuardedUiAction({
+      lockRef: taskLockRef,
+      setBusy: setTogglingTask,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not update roadmap task right now.",
+      action: async () => {
+        await novaApi.toggleRoadmapTask(taskId, !completed);
+        await queryClient.invalidateQueries({ queryKey: ["insights"] });
+      },
+    });
   }
 
   if (isLoading || !data) {
@@ -80,6 +98,7 @@ export default function CareerInsightsScreen() {
       <NovaCard>
         <Text style={styles.cardTitle}>{data.recommendedProject.title}</Text>
         <Text style={styles.mutedText}>{data.recommendedProject.description}</Text>
+        {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
         <View style={styles.btnRow}>
           <SecondaryButton
             title="7-day sprint"
@@ -107,6 +126,7 @@ export default function CareerInsightsScreen() {
             <Pressable
               key={t.id}
               onPress={() => void handleToggleTask(t.id, t.completed)}
+              disabled={togglingTask}
               style={styles.taskRow}
             >
               <Text style={styles.taskNum}>
@@ -160,4 +180,5 @@ const styles = StyleSheet.create({
   taskCopy: { flex: 1, gap: 2 },
   completedText: { textDecorationLine: "line-through", color: novaColors.textSecondary },
   comingSoon: { fontFamily: novaFonts.semiBold, fontSize: 10, letterSpacing: 0.7, color: novaColors.accent },
+  errorText: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.danger },
 });

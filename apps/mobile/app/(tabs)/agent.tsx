@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { FilterPill, PrimaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import { runGuardedUiAction } from "../../src/lib/uiError";
 import { ApiError, novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -20,10 +21,14 @@ export default function AiCareerAgentScreen() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [refreshingKb, setRefreshingKb] = useState(false);
+  const [savingGoals, setSavingGoals] = useState(false);
+  const [managingChat, setManagingChat] = useState(false);
   const [kbExpanded, setKbExpanded] = useState(false);
   const [goalsDraft, setGoalsDraft] = useState("");
   const [lastFailedText, setLastFailedText] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const chatLockRef = useRef(false);
+  const goalsLockRef = useRef(false);
 
   const profileQuery = useQuery({
     queryKey: ["career-profile"],
@@ -85,20 +90,39 @@ export default function AiCareerAgentScreen() {
   }
 
   async function handleNewChat() {
-    const created = await novaApi.createConversation("Career Copilot");
-    setActiveConvId(created.conversation.id);
-    await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
+    await runGuardedUiAction({
+      lockRef: chatLockRef,
+      setBusy: setManagingChat,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not start a new conversation right now.",
+      action: async () => {
+        const created = await novaApi.createConversation("Career Copilot");
+        setActiveConvId(created.conversation.id);
+        await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
+      },
+    });
   }
 
   async function handleClearChat() {
     if (!activeConvId) return;
-    await novaApi.deleteConversation(activeConvId);
-    setActiveConvId(null);
-    await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
+    await runGuardedUiAction({
+      lockRef: chatLockRef,
+      setBusy: setManagingChat,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not clear conversation right now.",
+      action: async () => {
+        await novaApi.deleteConversation(activeConvId);
+        setActiveConvId(null);
+        await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
+      },
+    });
   }
 
   async function handleRefreshKnowledgeBase() {
     setRefreshingKb(true);
+    setErrorMsg(null);
     try {
       await novaApi.refreshAiContext();
       await queryClient.invalidateQueries({ queryKey: ["ai-context"] });
@@ -114,9 +138,24 @@ export default function AiCareerAgentScreen() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    await novaApi.updateAiContext({ learningGoals: goals });
-    await queryClient.invalidateQueries({ queryKey: ["ai-context"] });
-    setGoalsDraft("");
+    if (goals.length === 0) {
+      setErrorMsg("Enter at least one learning goal separated by commas.");
+      return;
+    }
+    await runGuardedUiAction({
+      lockRef: goalsLockRef,
+      setBusy: setSavingGoals,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not save learning goals to your AI context.",
+      action: async () => {
+        await novaApi.updateAiContext({ learningGoals: goals });
+        await queryClient.invalidateQueries({ queryKey: ["ai-context"] });
+      },
+      onSuccess: () => {
+        setGoalsDraft("");
+      },
+    });
   }
 
   const unified = profileQuery.data;
@@ -134,11 +173,11 @@ export default function AiCareerAgentScreen() {
           <NovaSubtitle>RAG-grounded assistant using your verified career context.</NovaSubtitle>
         </View>
         <View style={styles.headerActions}>
-          <Pressable onPress={() => void handleNewChat()}>
+          <Pressable onPress={() => void handleNewChat()} disabled={managingChat}>
             <Text style={styles.accentLink}>New</Text>
           </Pressable>
           {activeConvId ? (
-            <Pressable onPress={() => void handleClearChat()}>
+            <Pressable onPress={() => void handleClearChat()} disabled={managingChat}>
               <Text style={styles.mutedLink}>Clear</Text>
             </Pressable>
           ) : null}
@@ -186,10 +225,13 @@ export default function AiCareerAgentScreen() {
               style={styles.input}
             />
             {goalsDraft.trim() ? (
-              <Pressable onPress={() => void handleSaveLearningGoals()}>
-                <Text style={styles.accentLink}>Save learning goals to AI context</Text>
+              <Pressable onPress={() => void handleSaveLearningGoals()} disabled={savingGoals}>
+                <Text style={styles.accentLink}>
+                  {savingGoals ? "Saving learning goals..." : "Save learning goals to AI context"}
+                </Text>
               </Pressable>
             ) : null}
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
           </View>
         ) : null}
       </NovaCard>

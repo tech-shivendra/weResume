@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import React, { useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import { runGuardedUiAction } from "../../src/lib/uiError";
 import { ApiError, novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -44,6 +45,7 @@ export default function JobsScreen() {
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState<"all" | "remote" | "internship" | "entry_level" | "saved">("all");
   const [refreshingFeed, setRefreshingFeed] = useState(false);
+  const [savingJobId, setSavingJobId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
@@ -53,6 +55,8 @@ export default function JobsScreen() {
   const [applyUrl, setApplyUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const feedLockRef = useRef(false);
+  const saveLockRef = useRef(false);
 
   const { data, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ["jobs", search, activeFilter],
@@ -67,18 +71,31 @@ export default function JobsScreen() {
   });
 
   async function handleToggleSave(jobId: string, currentlySaved: boolean) {
-    await novaApi.toggleSaveJob(jobId, !currentlySaved);
-    await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    await runGuardedUiAction({
+      lockRef: saveLockRef,
+      setBusy: (b) => setSavingJobId(b ? jobId : null),
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not update saved job state. Please try again.",
+      action: async () => {
+        await novaApi.toggleSaveJob(jobId, !currentlySaved);
+        await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      },
+    });
   }
 
   async function handleRefreshLiveFeed() {
-    setRefreshingFeed(true);
-    try {
-      await novaApi.refreshJobs(search.trim() || undefined);
-      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
-    } finally {
-      setRefreshingFeed(false);
-    }
+    await runGuardedUiAction({
+      lockRef: feedLockRef,
+      setBusy: setRefreshingFeed,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not refresh live job openings right now.",
+      action: async () => {
+        await novaApi.refreshJobs(search.trim() || undefined);
+        await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      },
+    });
   }
 
   async function handleSubmitJob() {
@@ -154,6 +171,8 @@ export default function JobsScreen() {
         </View>
       </View>
 
+      {errorMsg && !addOpen ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
       {isLoading ? (
         <ActivityIndicator color={novaColors.accent} />
       ) : error ? (
@@ -189,8 +208,13 @@ export default function JobsScreen() {
                 <Text style={styles.matchText}>
                   {job.matchScore}% MATCH · {sourceLabel.toUpperCase()}
                 </Text>
-                <Pressable onPress={() => void handleToggleSave(job.id, job.isSaved)}>
-                  <Text style={styles.accentLink}>{job.isSaved ? "Saved ♥" : "Save ♡"}</Text>
+                <Pressable
+                  onPress={() => void handleToggleSave(job.id, job.isSaved)}
+                  disabled={savingJobId === job.id}
+                >
+                  <Text style={styles.accentLink}>
+                    {savingJobId === job.id ? "Saving..." : job.isSaved ? "Saved ♥" : "Save ♡"}
+                  </Text>
                 </Pressable>
               </View>
               <Text style={styles.jobTitle}>{job.title}</Text>

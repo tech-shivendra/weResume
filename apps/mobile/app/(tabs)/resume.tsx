@@ -1,11 +1,12 @@
 import { TARGET_ROLES } from "@nova/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import { runGuardedUiAction } from "../../src/lib/uiError";
 import { ApiError, novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -13,6 +14,7 @@ export default function ResumeBuilderScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const suggestionLockRef = useRef(false);
   const [selectedRole, setSelectedRole] = useState<string>("");
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState("");
@@ -112,13 +114,24 @@ export default function ResumeBuilderScreen() {
 
   async function handleResolveSuggestion(suggestionId: string, action: "accept" | "reject") {
     if (!resume) return;
-    setBusy(true);
-    try {
-      await novaApi.resolveSuggestion(resume.id, suggestionId, { action });
-      await refreshAll();
-    } finally {
-      setBusy(false);
-    }
+    await runGuardedUiAction({
+      lockRef: suggestionLockRef,
+      setBusy,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not apply resume suggestion right now.",
+      action: async () => {
+        await novaApi.resolveSuggestion(resume.id, suggestionId, { action });
+        await refreshAll();
+      },
+      onSuccess: () => {
+        setSyncNotice(
+          action === "accept"
+            ? "Suggestion approved and saved as a new resume version."
+            : "Suggestion dismissed.",
+        );
+      },
+    });
   }
 
   async function handleAddProfileItem() {

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { runGuardedUiAction } from "../lib/uiError";
 import { ApiError, novaApi } from "../services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../theme/tokens";
 import { NovaCard, NovaEyebrow } from "./NovaCard";
@@ -10,8 +11,10 @@ export function GitHubAndLeetCodeDashboards() {
   const queryClient = useQueryClient();
   const [syncingRepos, setSyncingRepos] = useState(false);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
+  const [togglingRepo, setTogglingRepo] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [expandedRepoId, setExpandedRepoId] = useState<string | null>(null);
+  const toggleLockRef = useRef(false);
 
   const ghQuery = useQuery({
     queryKey: ["github-repositories"],
@@ -68,12 +71,21 @@ export function GitHubAndLeetCodeDashboards() {
     field: "includedInProfile" | "includedInResume",
     nextVal: boolean,
   ) {
-    await novaApi.updateGitHubRepositorySelection(repoId, { [field]: nextVal });
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
-      queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
-      queryClient.invalidateQueries({ queryKey: ["resumes"] }),
-    ]);
+    await runGuardedUiAction({
+      lockRef: toggleLockRef,
+      setBusy: setTogglingRepo,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not update repository selection. Please try again.",
+      action: async () => {
+        await novaApi.updateGitHubRepositorySelection(repoId, { [field]: nextVal });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
+          queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
+          queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+        ]);
+      },
+    });
   }
 
   const dash = gh?.dashboard;
@@ -166,6 +178,7 @@ export function GitHubAndLeetCodeDashboards() {
                   <View style={styles.toggleRow}>
                     <Pressable
                       onPress={() => void handleToggleFlag(repo.id, "includedInProfile", !repo.includedInProfile)}
+                      disabled={togglingRepo}
                       style={[styles.toggleChip, repo.includedInProfile && styles.toggleChipActive]}
                     >
                       <Text
@@ -176,6 +189,7 @@ export function GitHubAndLeetCodeDashboards() {
                     </Pressable>
                     <Pressable
                       onPress={() => void handleToggleFlag(repo.id, "includedInResume", !repo.includedInResume)}
+                      disabled={togglingRepo}
                       style={[styles.toggleChip, repo.includedInResume && styles.toggleChipActive]}
                     >
                       <Text

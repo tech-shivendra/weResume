@@ -2,13 +2,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import React, { useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GitHubAndLeetCodeDashboards } from "../src/components/GitHubAndLeetCodeDashboards";
 import { IntegrationsHubIllustration } from "../src/components/IntegrationsHubIllustration";
 import { PlatformMark, PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
 import { NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
 import { NovaScreen } from "../src/components/NovaScreen";
+import { runGuardedUiAction } from "../src/lib/uiError";
 import { ApiError, novaApi } from "../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
 
@@ -27,7 +28,9 @@ export default function IntegrationsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncBanner, setSyncBanner] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const syncAllLockRef = useRef(false);
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["integrations"],
@@ -35,24 +38,31 @@ export default function IntegrationsScreen() {
   });
 
   async function handleSyncAll() {
-    setSyncingAll(true);
     setSyncBanner(null);
-    try {
-      const res = await novaApi.syncAllAccounts();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["resumes"] }),
-      ]);
-      setSyncBanner(
-        res.syncedProviders.length > 0
-          ? `Synced latest skills & stats from ${res.syncedProviders.join(", ")}.`
-          : "All live connected profiles are up to date.",
-      );
-    } finally {
-      setSyncingAll(false);
-    }
+    await runGuardedUiAction({
+      lockRef: syncAllLockRef,
+      setBusy: setSyncingAll,
+      setError: setSyncError,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not sync connected profiles right now.",
+      action: async () => {
+        const res = await novaApi.syncAllAccounts();
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+          queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+          queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+        ]);
+        return res;
+      },
+      onSuccess: (res) => {
+        setSyncBanner(
+          res.syncedProviders.length > 0
+            ? `Synced latest skills & stats from ${res.syncedProviders.join(", ")}.`
+            : "All live connected profiles are up to date.",
+        );
+      },
+    });
   }
 
   function openConnectModal(item: Record<string, any>) {
@@ -130,11 +140,13 @@ export default function IntegrationsScreen() {
       <NovaSubtitle>Connect once. Skills, repos, and coding stats auto-update across your profile.</NovaSubtitle>
 
       {syncBanner ? <Text style={styles.syncBannerText}>{syncBanner}</Text> : null}
+      {syncError ? <Text style={styles.errorText}>{syncError}</Text> : null}
 
       <PrimaryButton
         title="Sync all connected live profiles"
         onPress={() => void handleSyncAll()}
         loading={syncingAll}
+        disabled={syncingAll}
       />
 
       <IntegrationsHubIllustration />

@@ -1,13 +1,14 @@
 import { TARGET_ROLES, WORK_MODES } from "@nova/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { LinkedInProfileImportSection } from "../../src/components/LinkedInProfileImportSection";
 import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import { runGuardedUiAction } from "../../src/lib/uiError";
 import { ApiError, novaApi } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
@@ -27,6 +28,7 @@ export default function ProfileAndSettingsScreen() {
   const [cityDraft, setCityDraft] = useState("");
   const [workModeDraft, setWorkModeDraft] = useState<(typeof WORK_MODES)[number]>("remote");
   const [busy, setBusy] = useState(false);
+  const actionLockRef = useRef(false);
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["career-profile"],
@@ -51,40 +53,52 @@ export default function ProfileAndSettingsScreen() {
   }
 
   async function saveProfile() {
-    setBusy(true);
-    try {
-      const res = await novaApi.updateProfile({
-        fullName: fullNameDraft.trim() || undefined,
-        headline: headlineDraft.trim() || undefined,
-      });
-      setUser(res.profile);
-      await queryClient.invalidateQueries({ queryKey: ["career-profile"] });
-      await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      setEditProfileOpen(false);
-    } finally {
-      setBusy(false);
-    }
+    await runGuardedUiAction({
+      lockRef: actionLockRef,
+      setBusy,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not save profile changes right now.",
+      action: async () => {
+        const res = await novaApi.updateProfile({
+          fullName: fullNameDraft.trim() || undefined,
+          headline: headlineDraft.trim() || undefined,
+        });
+        setUser(res.profile);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        ]);
+      },
+      onSuccess: () => {
+        setEditProfileOpen(false);
+      },
+    });
   }
 
   async function savePreferences() {
-    setBusy(true);
-    try {
-      await novaApi.updatePreferences({
-        targetRole: roleDraft,
-        experienceLevel: prefs?.experienceLevel ?? "Student / Fresher",
-        country: prefs?.country ?? "India",
-        preferredCity: cityDraft.trim() || null,
-        workMode: workModeDraft,
-      });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-        queryClient.invalidateQueries({ queryKey: ["insights"] }),
-      ]);
-      setEditPrefsOpen(false);
-    } finally {
-      setBusy(false);
-    }
+    await runGuardedUiAction({
+      lockRef: actionLockRef,
+      setBusy,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not save preferences right now.",
+      action: async () => {
+        await novaApi.updatePreferences({
+          targetRole: roleDraft,
+          experienceLevel: prefs?.experienceLevel ?? "Student / Fresher",
+          country: prefs?.country ?? "India",
+          preferredCity: cityDraft.trim() || null,
+          workMode: workModeDraft,
+        });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+          queryClient.invalidateQueries({ queryKey: ["insights"] }),
+        ]);
+      },
+      onSuccess: () => {
+        setEditPrefsOpen(false);
+      },
+    });
   }
 
   async function handleSyncAccount(accountId: string) {
@@ -104,18 +118,23 @@ export default function ProfileAndSettingsScreen() {
   }
 
   async function handleDisconnect(accountId: string) {
-    setBusy(true);
-    try {
-      await novaApi.disconnectAccount(accountId);
-      setSelectedAccount(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-      ]);
-    } finally {
-      setBusy(false);
-    }
+    await runGuardedUiAction({
+      lockRef: actionLockRef,
+      setBusy,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not disconnect this account. Please try again.",
+      action: async () => {
+        await novaApi.disconnectAccount(accountId);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+          queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        ]);
+      },
+      onSuccess: () => {
+        setSelectedAccount(null);
+      },
+    });
   }
 
   async function handleDownloadData() {
@@ -134,6 +153,7 @@ export default function ProfileAndSettingsScreen() {
   }
 
   function handleDeleteAccountPrompt() {
+    if (actionLockRef.current || busy) return;
     Alert.alert(
       "Delete your weResume account?",
       "This permanently deletes your career profile, resumes, ATS analyses, AI history, and stored provider tokens, and revokes connected authorizations.",
@@ -143,15 +163,22 @@ export default function ProfileAndSettingsScreen() {
           text: "Delete permanently",
           style: "destructive",
           onPress: () => {
-            void (async () => {
-              setBusy(true);
-              try {
-                await novaApi.deleteAccount();
+            void runGuardedUiAction({
+              lockRef: actionLockRef,
+              setBusy,
+              showAlert: Alert.alert,
+              fallbackMessage: "Account deletion requires an active backend connection and could not be completed.",
+              action: async () => {
+                const res = await novaApi.deleteAccount();
+                if (!res?.deleted) {
+                  throw new Error("Account deletion was not confirmed by the server.");
+                }
+                return res;
+              },
+              onSuccess: async () => {
                 await clearSession();
-              } finally {
-                setBusy(false);
-              }
-            })();
+              },
+            });
           },
         },
       ],
@@ -265,7 +292,7 @@ export default function ProfileAndSettingsScreen() {
             <Text style={styles.mutedText}>Developer connection diagnostics</Text>
           </Pressable>
         ) : null}
-        <Pressable onPress={handleDeleteAccountPrompt}>
+        <Pressable onPress={handleDeleteAccountPrompt} disabled={busy}>
           <Text style={styles.dangerItem}>Delete my account</Text>
         </Pressable>
         <Pressable onPress={handleSignOut}>
@@ -310,7 +337,7 @@ export default function ProfileAndSettingsScreen() {
                     router.push("/integrations");
                   }}
                 />
-                <Pressable onPress={() => void handleDisconnect(selectedAccount.id)}>
+                <Pressable onPress={() => void handleDisconnect(selectedAccount.id)} disabled={busy}>
                   <Text style={styles.dangerItem}>Disconnect account</Text>
                 </Pressable>
               </>
