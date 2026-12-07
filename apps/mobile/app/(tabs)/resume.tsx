@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput
 import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import { promptDeleteResume } from "../../src/lib/resumeActions";
 import { runGuardedUiAction } from "../../src/lib/uiError";
 import { ApiError, novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
@@ -14,7 +15,9 @@ export default function ResumeBuilderScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const suggestionLockRef = useRef(false);
+  const deleteLockRef = useRef(false);
   const [selectedRole, setSelectedRole] = useState<string>("");
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState("");
@@ -242,8 +245,28 @@ export default function ResumeBuilderScreen() {
               <SecondaryButton
                 title="Preview & PDF"
                 onPress={() => router.push(`/resume-preview?resumeId=${resume.id}`)}
+                disabled={deleting}
               />
-              <SecondaryButton title="ATS Check" onPress={() => router.push("/ats")} />
+              <SecondaryButton title="ATS Check" onPress={() => router.push("/ats")} disabled={deleting} />
+              <SecondaryButton
+                title={deleting ? "Deleting..." : "Delete resume"}
+                disabled={busy || deleting}
+                onPress={() =>
+                  promptDeleteResume({
+                    resumeId: resume.id,
+                    resumeTitle: resume.title || `${resume.targetRole} Resume`,
+                    lockRef: deleteLockRef,
+                    setBusy: setDeleting,
+                    setError: setErrorMsg,
+                    deleteResume: novaApi.deleteResume,
+                    alertFn: Alert.alert,
+                    onDeleted: async () => {
+                      setSyncNotice("Resume deleted.");
+                      await refreshAll();
+                    },
+                  })
+                }
+              />
             </View>
           </NovaCard>
 

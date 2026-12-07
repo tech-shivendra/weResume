@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "rea
 import { FilterPill, PrimaryButton } from "../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow } from "../src/components/NovaCard";
 import { NovaScreen } from "../src/components/NovaScreen";
+import { promptDeleteResume } from "../src/lib/resumeActions";
 import { runGuardedUiAction } from "../src/lib/uiError";
 import { novaApi } from "../src/services/apiClient";
 import { novaColors, novaFonts } from "../src/theme/tokens";
@@ -79,9 +80,11 @@ export default function ResumePreviewScreen() {
   const params = useLocalSearchParams<{ resumeId?: string }>();
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [approvingSuggestion, setApprovingSuggestion] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const approveLockRef = useRef(false);
+  const deleteLockRef = useRef(false);
 
   const resumesQuery = useQuery({
     queryKey: ["resumes"],
@@ -170,10 +173,37 @@ export default function ResumePreviewScreen() {
 
       <View style={styles.headerRow}>
         <Text style={styles.pageTitle}>Resume preview</Text>
-        <Pressable onPress={handleExportPdf} disabled={exporting}>
-          <Text style={styles.pdfBtn}>{exporting ? "Exporting…" : "PDF (Device) ↗"}</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() =>
+              promptDeleteResume({
+                resumeId: resume.id,
+                resumeTitle: resume.title || `${activeVersion.targetRole} Resume`,
+                lockRef: deleteLockRef,
+                setBusy: setDeleting,
+                setError: setActionError,
+                deleteResume: novaApi.deleteResume,
+                alertFn: Alert.alert,
+                onDeleted: async () => {
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+                    queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                    queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
+                  ]);
+                  router.back();
+                },
+              })
+            }
+            disabled={deleting || exporting}
+          >
+            <Text style={styles.deleteBtn}>{deleting ? "Deleting..." : "Delete"}</Text>
+          </Pressable>
+          <Pressable onPress={handleExportPdf} disabled={exporting || deleting}>
+            <Text style={styles.pdfBtn}>{exporting ? "Exporting…" : "PDF (Device) ↗"}</Text>
+          </Pressable>
+        </View>
       </View>
+      {actionError ? <Text style={styles.errorText}>{actionError}</Text> : null}
 
       <Text style={styles.subtitle}>
         {activeVersion.targetRole} · Version {String(activeVersion.versionNumber).padStart(2, "0")} ({activeVersion.approvalState})
@@ -283,6 +313,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  deleteBtn: {
+    fontFamily: novaFonts.medium,
+    fontSize: 12,
+    color: novaColors.danger,
   },
   pageTitle: {
     fontFamily: novaFonts.semiBold,

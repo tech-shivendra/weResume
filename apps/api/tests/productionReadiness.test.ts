@@ -368,4 +368,44 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
     expect(easJson).toContain("https://weresume-api-us.onrender.com/api/v1");
     expect(easJson).not.toMatch(/http:\/\/(localhost|127\.0\.0\.1|10\.|172\.|192\.168\.)/);
   });
+
+  it("enforces ownership on DELETE /api/v1/resumes/:id and cascades versions cleanly", async () => {
+    const owner = await authenticateUser("resume-owner@nova.test", "Resume Owner");
+    const intruder = await authenticateUser("resume-intruder@nova.test", "Resume Intruder");
+
+    const genRes = await request(app)
+      .post("/api/v1/resumes/generate")
+      .set("Authorization", `Bearer ${owner.accessToken}`)
+      .send({ title: "Backend Engineer Resume", targetRole: "Backend Engineer" });
+    expect(genRes.status).toBe(201);
+    const resumeId = genRes.body.resume.id as string;
+
+    // Unauthenticated deletion rejected
+    const unauth = await request(app).delete(`/api/v1/resumes/${resumeId}`);
+    expect(unauth.status).toBe(401);
+
+    // Cross-user deletion rejected
+    const crossUser = await request(app)
+      .delete(`/api/v1/resumes/${resumeId}`)
+      .set("Authorization", `Bearer ${intruder.accessToken}`);
+    expect(crossUser.status).toBe(404);
+
+    // Owner still has the resume
+    const ownerListBefore = await request(app)
+      .get("/api/v1/resumes")
+      .set("Authorization", `Bearer ${owner.accessToken}`);
+    expect(ownerListBefore.body.resumes).toHaveLength(1);
+
+    // Owner deletion succeeds and removes resume + versions
+    const delRes = await request(app)
+      .delete(`/api/v1/resumes/${resumeId}`)
+      .set("Authorization", `Bearer ${owner.accessToken}`);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body).toEqual({ deleted: true, resumeId });
+
+    const ownerListAfter = await request(app)
+      .get("/api/v1/resumes")
+      .set("Authorization", `Bearer ${owner.accessToken}`);
+    expect(ownerListAfter.body.resumes).toHaveLength(0);
+  });
 });

@@ -1043,6 +1043,17 @@ export class SupabaseNovaStore implements NovaStore {
     return data ? this.getResume(userId, resumeId) : null;
   }
 
+  async deleteResume(userId: string, resumeId: string): Promise<boolean> {
+    const { data, error } = await this.admin
+      .from("resumes")
+      .delete()
+      .eq("id", resumeId)
+      .eq("user_id", userId)
+      .select("id");
+    if (error) throw new Error(error.message);
+    return (data?.length ?? 0) > 0;
+  }
+
   async listResumeVersions(userId: string, resumeId: string): Promise<ResumeVersionRecord[]> {
     const rows = must(
       await this.admin

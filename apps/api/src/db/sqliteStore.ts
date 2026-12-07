@@ -1413,6 +1413,11 @@ export class SqliteNovaStore implements NovaStore {
     return this.getResume(userId, resumeId);
   }
 
+  async deleteResume(userId: string, resumeId: string): Promise<boolean> {
+    const res = this.db.prepare("DELETE FROM resumes WHERE id = ? AND user_id = ?").run(resumeId, userId);
+    return res.changes > 0;
+  }
+
   async listResumeVersions(userId: string, resumeId: string): Promise<ResumeVersionRecord[]> {
     const rows = this.db.prepare("SELECT * FROM resume_versions WHERE resume_id = ? AND user_id = ? ORDER BY version_number DESC")
       .all(resumeId, userId) as Record<string, unknown>[];

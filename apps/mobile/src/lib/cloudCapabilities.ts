@@ -204,6 +204,13 @@ export const STANDALONE_ENDPOINT_CAPABILITIES: EndpointCapabilityDescriptor[] = 
     reason: "Ownership-scoped resume metadata update allowed via resumes RLS",
   },
   {
+    method: "DELETE",
+    pattern: /^\/resumes\/[^/]+$/,
+    endpointLabel: "DELETE /resumes/:id",
+    standaloneCapability: "Supported",
+    reason: "Ownership-scoped resume deletion allowed via resumes RLS",
+  },
+  {
     method: "POST",
     pattern: /^\/resumes\/[^/]+\/export$/,
     endpointLabel: "POST /resumes/:id/export",

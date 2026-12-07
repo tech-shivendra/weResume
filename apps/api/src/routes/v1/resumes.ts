@@ -112,6 +112,17 @@ router.patch(
   },
 );
 
+router.delete("/:id", async (req, res, next) => {
+  try {
+    const resumeId = String(req.params.id);
+    const deleted = await getStore().deleteResume(req.auth!.userId, resumeId);
+    if (!deleted) throw new AppError(404, "Resume not found.");
+    res.json({ deleted: true, resumeId });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/:id/versions", async (req, res, next) => {
   try {
     const resume = await getStore().getResume(req.auth!.userId, String(req.params.id));

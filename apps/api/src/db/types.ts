@@ -627,6 +627,7 @@ export interface NovaStore {
   getResume(userId: string, resumeId: string): Promise<ResumeRecord | null>;
   createResume(userId: string, input: { title: string; targetRole: string; sectionOrder: string[] }): Promise<ResumeRecord>;
   updateResume(userId: string, resumeId: string, patch: Partial<Pick<ResumeRecord, "title" | "targetRole" | "activeVersionId" | "sectionOrder">>): Promise<ResumeRecord | null>;
+  deleteResume(userId: string, resumeId: string): Promise<boolean>;
   listResumeVersions(userId: string, resumeId: string): Promise<ResumeVersionRecord[]>;
   getResumeVersion(userId: string, versionId: string): Promise<ResumeVersionRecord | null>;
   createResumeVersion(userId: string, input: Omit<ResumeVersionRecord, "id" | "userId" | "createdAt">): Promise<ResumeVersionRecord>;

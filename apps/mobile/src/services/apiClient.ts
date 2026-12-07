@@ -635,6 +635,11 @@ export const novaApi = {
       `/resumes/${id}`,
     ),
 
+  deleteResume: (id: string) =>
+    apiRequest<{ deleted: boolean; resumeId?: string }>(`/resumes/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
   createResumeVersion: (id: string, body: Record<string, unknown>) =>
     apiRequest<{ resume: Record<string, any>; version: Record<string, any> }>(`/resumes/${id}/versions`, {
       method: "POST",

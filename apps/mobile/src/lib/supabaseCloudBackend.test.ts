@@ -220,6 +220,34 @@ describe("Standalone Supabase Cloud Backend Execution", () => {
     expect(res.job.company).toBe("Figma");
   });
 
+  it("supports ownership-scoped DELETE /resumes/:id via Supabase fallback", async () => {
+    const ops: Array<{ table: string; action: string; filters: Record<string, any> }> = [];
+    const client = {
+      from: makeChainBuilder((op) => {
+        ops.push({ table: op.table, action: op.action, filters: op.filters });
+        if (op.table === "resumes" && op.action === "delete" && op.filters.id === "res-own") {
+          return { data: [{ id: "res-own" }], error: null };
+        }
+        return { data: [], error: null };
+      }),
+    };
+    mockResolveContext.mockResolvedValue({ client, userId: "user-1", email: "user@test.dev" });
+
+    const okRes = await handleSupabaseCloudFallback<{ deleted: boolean; resumeId: string }>("/resumes/res-own", {
+      method: "DELETE",
+    });
+    expect(okRes).toEqual({ deleted: true, resumeId: "res-own" });
+    expect(ops[0]).toEqual({
+      table: "resumes",
+      action: "delete",
+      filters: { id: "res-own", user_id: "user-1" },
+    });
+
+    await expect(
+      handleSupabaseCloudFallback("/resumes/res-other-user", { method: "DELETE" }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it("contains zero references to server-side secrets in mobile source files", () => {
     const mobileSrcRoot = path.resolve(process.cwd(), "src");
     const forbidden = [

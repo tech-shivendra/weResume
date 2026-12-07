@@ -1822,6 +1822,21 @@ export async function handleSupabaseCloudFallback<T>(
     } as T;
   }
 
+  if (resumeDetailMatch && method === "DELETE") {
+    const id = resumeDetailMatch[1]!;
+    const { data: deletedRows, error } = await client
+      .from("resumes")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", userId)
+      .select("id");
+    if (error) throw mapSupabaseError(error, "Could not delete resume.");
+    if (!deletedRows || deletedRows.length === 0) {
+      throw createCapabilityError("ValidationError", "Resume not found.", { status: 404 });
+    }
+    return { deleted: true, resumeId: id } as T;
+  }
+
   if (resumeDetailMatch && method === "GET") {
     const id = resumeDetailMatch[1]!;
     const [{ data: resume }, { data: versions }, { data: suggestions }] = await Promise.all([
