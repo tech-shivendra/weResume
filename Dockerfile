@@ -10,12 +10,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/shared/tsconfig.json ./packages/shared/tsconfig.json
+COPY packages/shared/src ./packages/shared/src
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/api/tsconfig.json ./apps/api/tsconfig.json
 
 RUN npm ci --workspace=@nova/shared --workspace=@nova/api --include-workspace-root
 
-COPY packages/shared/src ./packages/shared/src
 COPY apps/api/src ./apps/api/src
 
 RUN npm --workspace=@nova/shared run build \
