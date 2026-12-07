@@ -20,10 +20,12 @@
       }
     },
     "production-apk": {
+      "distribution": "internal",
       "android": {
         "buildType": "apk"
       },
       "env": {
+        "NODE_ENV": "production",
         "EXPO_PUBLIC_API_URL": "https://weresume-api-us.onrender.com/api/v1",
         "EXPO_PUBLIC_SUPABASE_URL": "https://jgidlxjmolnnkfnoedcu.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_sFKQkRzT1NyRM9BX54I2dg_SG6Ckrrn"
@@ -34,6 +36,7 @@
         "buildType": "app-bundle"
       },
       "env": {
+        "NODE_ENV": "production",
         "EXPO_PUBLIC_API_URL": "https://weresume-api-us.onrender.com/api/v1",
         "EXPO_PUBLIC_SUPABASE_URL": "https://jgidlxjmolnnkfnoedcu.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_sFKQkRzT1NyRM9BX54I2dg_SG6Ckrrn"

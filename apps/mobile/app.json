@@ -34,7 +34,8 @@
       "expo-secure-store",
       "expo-web-browser",
       "./plugins/withAndroidCleartextTraffic.js",
-      "./plugins/withReleaseKeystoreConfig.js"
+      "./plugins/withReleaseKeystoreConfig.js",
+      "./plugins/withProductionGradleConfig.js"
     ],
     "experiments": {
       "typedRoutes": true

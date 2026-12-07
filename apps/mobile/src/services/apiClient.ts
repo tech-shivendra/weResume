@@ -1,34 +1,29 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
+import {
+  isLocalhostOrPrivateUrl,
+  isSafeApiUrlForRuntime,
+  normalizeApiBaseUrl,
+  REMOTE_COLD_START_TIMEOUT_MS,
+  resolveApiTimeoutMs,
+} from "../lib/apiUrlSafety";
 import { CloudBackendError, type ApiCapabilityStatus } from "../lib/cloudCapabilities";
 import { getMobileSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 import { handleSupabaseCloudFallback } from "../lib/supabaseCloudBackend";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
 
+export {
+  isLocalhostOrPrivateUrl,
+  isSafeApiUrlForRuntime,
+  normalizeApiBaseUrl,
+  REMOTE_COLD_START_TIMEOUT_MS,
+  resolveApiTimeoutMs,
+};
+
 let localApiSkipUntil = 0;
 
 export function resetApiAvailabilityCache(): void {
   localApiSkipUntil = 0;
-}
-
-export function normalizeApiBaseUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim().replace(/\/+$/, "");
-  if (!trimmed) return "";
-  if (trimmed.endsWith("/api/v1")) return trimmed;
-  return `${trimmed}/api/v1`;
-}
-
-export const REMOTE_COLD_START_TIMEOUT_MS = 75_000;
-
-export function resolveApiTimeoutMs(url: string, localTimeoutMs: number, overrideTimeoutMs?: number): number {
-  if (overrideTimeoutMs !== undefined) return overrideTimeoutMs;
-  return isLocalhostOrPrivateUrl(url) ? localTimeoutMs : REMOTE_COLD_START_TIMEOUT_MS;
-}
-
-export function isLocalhostOrPrivateUrl(url: string): boolean {
-  return /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(
-    url.trim(),
-  );
 }
 
 function resolveDefaultApiBaseUrl(): string {
@@ -39,11 +34,8 @@ function resolveDefaultApiBaseUrl(): string {
 
   if (configured) {
     const normalized = normalizeApiBaseUrl(configured);
-    // In production APKs, never route traffic to device localhost or insecure non-local HTTP
-    if (!isDevRuntime && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(normalized)) {
-      return "";
-    }
-    if (!isDevRuntime && normalized.startsWith("http://") && !isLocalhostOrPrivateUrl(normalized)) {
+    // In production APKs, never route traffic to device localhost, LAN IPs, or cleartext HTTP
+    if (!isSafeApiUrlForRuntime(normalized, isDevRuntime)) {
       return "";
     }
     return normalized;
@@ -62,7 +54,8 @@ function resolveDefaultApiBaseUrl(): string {
 
 export function getApiBaseUrl(): string {
   const override = useAuthStore.getState().apiBaseUrlOverride;
-  if (override) {
+  const isDevRuntime = typeof __DEV__ !== "undefined" ? __DEV__ : process.env.NODE_ENV !== "production";
+  if (override && isSafeApiUrlForRuntime(override, isDevRuntime)) {
     return normalizeApiBaseUrl(override);
   }
   return resolveDefaultApiBaseUrl();

@@ -28,9 +28,18 @@ export function ApiServerModal({ visible, onClose, onSaved }: ApiServerModalProp
     setTesting(true);
     setStatusMsg(null);
     try {
+      const isDevRuntime = typeof __DEV__ !== "undefined" ? __DEV__ : process.env.NODE_ENV !== "production";
       const normalized = normalizeApiBaseUrl(serverUrlDraft);
       if (!normalized || !/^https?:\/\/.+/i.test(normalized)) {
-        setStatusMsg("Enter a valid http:// or https:// server URL.");
+        setStatusMsg(
+          isDevRuntime
+            ? "Enter a valid http:// or https:// server URL."
+            : "Enter a valid https:// server URL.",
+        );
+        return;
+      }
+      if (!isDevRuntime && !normalized.startsWith("https://")) {
+        setStatusMsg("Production builds require an https:// API server URL.");
         return;
       }
       const health = await novaApi.checkHealth(normalized);
@@ -67,13 +76,12 @@ export function ApiServerModal({ visible, onClose, onSaved }: ApiServerModalProp
         <View style={styles.card}>
           <Text style={styles.title}>weResume API Server</Text>
           <Text style={styles.body}>
-            Enter your running weResume API URL (for example http://172.17.0.247:4000 on local Wi-Fi or your https://
-            deployed server).
+            Enter your deployed weResume HTTPS API URL (or reset to the built-in production server).
           </Text>
           <TextInput
             value={serverUrlDraft}
             onChangeText={setServerUrlDraft}
-            placeholder="http://172.17.0.247:4000"
+            placeholder="https://api.example.com"
             placeholderTextColor={novaColors.textMuted}
             style={styles.input}
             autoCapitalize="none"
