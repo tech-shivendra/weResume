@@ -11,7 +11,7 @@ export default function WelcomeScreen() {
   const router = useRouter();
 
   return (
-    <NovaScreen>
+    <NovaScreen safeAreaBottom>
       <View style={styles.brandBlock}>
         <Image source={figmaImages.weResumeLogo} style={styles.brandLogo} resizeMode="contain" />
         <Text style={styles.heroTitle}>Your career.{"\n"}In focus.</Text>

@@ -221,7 +221,7 @@ export default function SignInScreen() {
   }
 
   return (
-    <NovaScreen>
+    <NovaScreen safeAreaBottom>
       <Image source={figmaImages.weResumeLogo} style={styles.brandLogo} resizeMode="contain" />
 
       <View style={styles.headlineWrap}>
@@ -231,11 +231,13 @@ export default function SignInScreen() {
         </Text>
       </View>
 
-      <View style={styles.illustration}>
-        <Text style={styles.illustrationEyebrow}>ONE PROFILE</Text>
-        <Text style={styles.illustrationLine}>A clearer picture</Text>
-        <Text style={styles.illustrationLine}>of your potential</Text>
-      </View>
+      {mode === "linkedin" ? (
+        <View style={styles.illustration}>
+          <Text style={styles.illustrationEyebrow}>ONE PROFILE</Text>
+          <Text style={styles.illustrationLine}>A clearer picture</Text>
+          <Text style={styles.illustrationLine}>of your potential</Text>
+        </View>
+      ) : null}
 
       {mode === "linkedin" ? (
         <>

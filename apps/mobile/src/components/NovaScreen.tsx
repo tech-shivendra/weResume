@@ -22,6 +22,14 @@ interface NovaScreenProps {
   onRefresh?: () => void;
   contentStyle?: StyleProp<ViewStyle>;
   bottomPadding?: number;
+  safeAreaBottom?: boolean;
+}
+
+export function resolveNovaSafeAreaEdges(
+  hasFooter: boolean,
+  safeAreaBottom = false,
+): ("top" | "left" | "right" | "bottom")[] {
+  return hasFooter || safeAreaBottom ? ["top", "left", "right", "bottom"] : ["top", "left", "right"];
 }
 
 export function NovaScreen({
@@ -32,6 +40,7 @@ export function NovaScreen({
   onRefresh,
   contentStyle,
   bottomPadding = 28,
+  safeAreaBottom = false,
 }: NovaScreenProps) {
   return (
     <View style={styles.root}>
@@ -41,7 +50,7 @@ export function NovaScreen({
         imageStyle={styles.ambientImage}
         resizeMode="cover"
       />
-      <SafeAreaView style={styles.safeArea} edges={footer ? ["top", "left", "right", "bottom"] : ["top", "left", "right"]}>
+      <SafeAreaView style={styles.safeArea} edges={resolveNovaSafeAreaEdges(Boolean(footer), safeAreaBottom)}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
