@@ -1,6 +1,6 @@
 import React from "react";
 import {
-  ImageBackground,
+  Image,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -44,12 +44,13 @@ export function NovaScreen({
 }: NovaScreenProps) {
   return (
     <View style={styles.root}>
-      <ImageBackground
-        source={figmaImages.ambientBackground}
-        style={styles.ambientBg}
-        imageStyle={styles.ambientImage}
-        resizeMode="cover"
-      />
+      <View pointerEvents="none" style={styles.ambientBg}>
+        <Image
+          source={figmaImages.ambientBackground}
+          style={styles.ambientImage}
+          resizeMode="cover"
+        />
+      </View>
       <SafeAreaView style={styles.safeArea} edges={resolveNovaSafeAreaEdges(Boolean(footer), safeAreaBottom)}>
         <KeyboardAvoidingView
           style={styles.flex}

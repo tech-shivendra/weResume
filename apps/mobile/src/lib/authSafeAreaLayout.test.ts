@@ -19,6 +19,8 @@ describe("Issue 3 — Email Auth Safe-Area & Navigation-Bar Layout", () => {
     expect(signInSrc).toContain("<NovaScreen safeAreaBottom>");
     expect(welcomeSrc).toContain("<NovaScreen safeAreaBottom>");
     expect(signInSrc).not.toContain("2196");
+    expect(novaScreenSrc).not.toContain("ImageBackground");
+    expect(novaScreenSrc).toContain('pointerEvents="none"');
   });
 
   it("keeps Email auth form compact above bottom controls and preserves API Server, Back, ScrollView, and keyboard support", () => {
