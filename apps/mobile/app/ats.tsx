@@ -1,28 +1,29 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
 import { NovaScreen } from "../src/components/NovaScreen";
-import { ApiError, getApiBaseUrl, novaApi } from "../src/services/apiClient";
-import { useAuthStore } from "../src/stores/authStore";
+import { runGuardedUiAction } from "../src/lib/uiError";
+import { ApiError, novaApi } from "../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
 
 export default function AtsAnalyzerScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ jd?: string; title?: string }>();
-  const { accessToken } = useAuthStore();
 
   const [jobTitle, setJobTitle] = useState(params.title ?? "");
   const [jobDescription, setJobDescription] = useState(params.jd ?? "");
   const [pickedPdfName, setPickedPdfName] = useState<string | null>(null);
   const [pickedPdfUri, setPickedPdfUri] = useState<string | null>(null);
+  const [pickedPdfMimeType, setPickedPdfMimeType] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<Record<string, any> | null>(null);
+  const analyzeLockRef = useRef(false);
 
   const resumesQuery = useQuery({
     queryKey: ["resumes"],
@@ -36,6 +37,7 @@ export default function AtsAnalyzerScreen() {
     if (!res.canceled && res.assets[0]) {
       setPickedPdfName(res.assets[0].name);
       setPickedPdfUri(res.assets[0].uri);
+      setPickedPdfMimeType(res.assets[0].mimeType ?? null);
     }
   }
 
@@ -46,66 +48,60 @@ export default function AtsAnalyzerScreen() {
       return;
     }
 
-    setLoading(true);
-    try {
-      let created: Record<string, any>;
-      if (pickedPdfUri && pickedPdfName) {
-        const form = new FormData();
-        form.append("jobTitle", jobTitle.trim());
-        form.append("jobDescription", jobDescription.trim());
-        form.append("resumePdf", {
-          uri: pickedPdfUri,
-          name: pickedPdfName,
-          type: "application/pdf",
-        } as unknown as Blob);
+    await runGuardedUiAction({
+      lockRef: analyzeLockRef,
+      setBusy: setLoading,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not run ATS analysis right now.",
+      action: async () => {
+        const res =
+          pickedPdfUri && pickedPdfName
+            ? await novaApi.analyzeAtsPdf({
+                fileUri: pickedPdfUri,
+                fileName: pickedPdfName,
+                mimeType: pickedPdfMimeType,
+                jobTitle: jobTitle.trim() || undefined,
+                jobDescription: jobDescription.trim(),
+              })
+            : await novaApi.analyzeAts({
+                resumeVersionId: activeResume?.activeVersion?.id,
+                jobTitle: jobTitle.trim() || undefined,
+                jobDescription: jobDescription.trim(),
+              });
 
-        const resp = await fetch(`${getApiBaseUrl()}/ats/analyze`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${accessToken ?? ""}` },
-          body: form,
-        });
-        const json = (await resp.json()) as { analysis?: Record<string, any>; error?: string };
-        if (!resp.ok || !json.analysis) {
-          throw new Error(json.error || "PDF ATS analysis failed");
+        if (!res?.analysis || typeof res.analysis !== "object") {
+          throw new ApiError(502, "Server returned an incomplete ATS analysis response.", "INVALID_RESPONSE");
         }
-        created = json.analysis;
-      } else {
-        const res = await novaApi.analyzeAts({
-          resumeVersionId: activeResume?.activeVersion?.id,
-          jobTitle: jobTitle.trim() || undefined,
-          jobDescription: jobDescription.trim(),
-        });
-        created = res.analysis;
-      }
-
-      setAnalysis(created);
-      await queryClient.invalidateQueries({ queryKey: ["ats-history"] });
-    } catch (err) {
-      setErrorMsg(err instanceof ApiError || err instanceof Error ? err.message : "Could not run ATS analysis.");
-    } finally {
-      setLoading(false);
-    }
+        setAnalysis(res.analysis);
+        await queryClient.invalidateQueries({ queryKey: ["ats-history"] });
+      },
+    });
   }
 
   async function handleApplyDraft() {
     if (!activeResume?.activeVersion || !analysis?.result?.recommendations?.length) return;
-    setLoading(true);
-    try {
-      const nextContent = structuredClone(activeResume.activeVersion.content);
-      const rec = analysis.result.recommendations[0];
-      if (rec?.suggestedBullet) {
-        nextContent.summary = `${nextContent.summary} ${rec.suggestedBullet}`.trim();
-      }
-      await novaApi.createResumeVersion(activeResume.id, {
-        changeSummary: `ATS draft improvement for ${jobTitle || "target JD"}`,
-        content: nextContent,
-        approvalState: "draft",
-      });
-      await queryClient.invalidateQueries({ queryKey: ["resumes"] });
-      router.push(`/resume-preview?resumeId=${activeResume.id}`);
-    } finally {
-      setLoading(false);
-    }
+    await runGuardedUiAction({
+      lockRef: analyzeLockRef,
+      setBusy: setLoading,
+      setError: setErrorMsg,
+      showAlert: Alert.alert,
+      fallbackMessage: "Could not save draft resume version.",
+      action: async () => {
+        const nextContent = structuredClone(activeResume.activeVersion.content);
+        const rec = analysis.result.recommendations[0];
+        if (rec?.suggestedBullet) {
+          nextContent.summary = `${nextContent.summary} ${rec.suggestedBullet}`.trim();
+        }
+        await novaApi.createResumeVersion(activeResume.id, {
+          changeSummary: `ATS draft improvement for ${jobTitle || "target JD"}`,
+          content: nextContent,
+          approvalState: "draft",
+        });
+        await queryClient.invalidateQueries({ queryKey: ["resumes"] });
+        router.push(`/resume-preview?resumeId=${activeResume.id}`);
+      },
+    });
   }
 
   const res = analysis?.result as Record<string, any> | undefined;

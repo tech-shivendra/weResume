@@ -250,16 +250,36 @@ export async function apiRequest<T>(
 
   const text = await res.text();
   let data: Record<string, unknown> = {};
-  try {
-    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  } catch {
-    data = { error: text || "Unexpected non-JSON server response" };
+  let parseFailed = false;
+  if (text.trim()) {
+    try {
+      const parsedJson: unknown = JSON.parse(text);
+      data =
+        parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson)
+          ? (parsedJson as Record<string, unknown>)
+          : { data: parsedJson };
+    } catch {
+      parseFailed = true;
+    }
+  }
+
+  if (parseFailed) {
+    const looksHtml = /<html|<!doctype|<head|<body/i.test(text);
+    const message =
+      looksHtml || res.status >= 502
+        ? "Backend server is waking up or temporarily unavailable. Please try again shortly."
+        : `Server returned an unexpected non-JSON response (${res.status}).`;
+    throw new ApiError(res.ok ? 502 : res.status, message, "INVALID_RESPONSE");
   }
 
   if (!res.ok) {
+    const fallbackError =
+      res.status >= 502
+        ? "Backend server is waking up or temporarily unavailable. Please try again shortly."
+        : `Request failed (${res.status})`;
     throw new ApiError(
       res.status,
-      String(data.error ?? "Request failed"),
+      String(data.error ?? fallbackError),
       typeof data.code === "string" ? data.code : undefined,
     );
   }
@@ -632,6 +652,28 @@ export const novaApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  analyzeAtsPdf: (params: {
+    fileUri: string;
+    fileName: string;
+    mimeType?: string | null;
+    jobTitle?: string;
+    jobDescription: string;
+  }) => {
+    const form = new FormData();
+    form.append("jobTitle", params.jobTitle?.trim() ?? "");
+    form.append("jobDescription", params.jobDescription.trim());
+    form.append("resumePdf", {
+      uri: params.fileUri,
+      name: params.fileName || "resume.pdf",
+      type: params.mimeType || "application/pdf",
+    } as unknown as Blob);
+
+    return apiRequest<{ analysis: Record<string, any> }>("/ats/analyze", {
+      method: "POST",
+      body: form,
+    });
+  },
 
   getAtsHistory: () => apiRequest<{ analyses: Array<Record<string, any>> }>("/ats/analyses"),
 
