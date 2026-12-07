@@ -1,9 +1,9 @@
 services:
   - type: web
-    name: weresume-api
+    name: weresume-api-us
     runtime: docker
     plan: free
-    region: singapore
+    region: oregon
     branch: main
     dockerfilePath: ./Dockerfile
     dockerContext: .

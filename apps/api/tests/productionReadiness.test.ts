@@ -357,10 +357,15 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
     const renderYaml = fs.readFileSync(path.join(rootDir, "render.yaml"), "utf8");
     expect(renderYaml).toContain("runtime: docker");
     expect(renderYaml).toContain("plan: free");
+    expect(renderYaml).toContain("region: oregon");
     expect(renderYaml).toContain("healthCheckPath: /api/health");
     expect(renderYaml).toContain("dockerfilePath: ./Dockerfile");
     expect(renderYaml).toContain("ENABLE_BACKGROUND_POLLERS");
     expect(renderYaml).toContain('value: "false"');
     expect(renderYaml).not.toMatch(/SUPABASE_SERVICE_ROLE_KEY\s*\n\s*value:/);
+
+    const easJson = fs.readFileSync(path.join(rootDir, "apps/mobile/eas.json"), "utf8");
+    expect(easJson).toContain("https://weresume-api-us.onrender.com/api/v1");
+    expect(easJson).not.toMatch(/http:\/\/(localhost|127\.0\.0\.1|10\.|172\.|192\.168\.)/);
   });
 });
