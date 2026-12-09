@@ -1,4 +1,9 @@
-import { computeCareerReadiness, type ReadinessResult, type ScoringProfileInput } from "@nova/shared";
+import {
+  computeCareerReadiness,
+  summarizeCodingProblemMetrics,
+  type ReadinessResult,
+  type ScoringProfileInput,
+} from "@nova/shared";
 import { getStore } from "../db/index.js";
 
 export async function buildScoringInput(userId: string): Promise<ScoringProfileInput> {
@@ -26,11 +31,7 @@ export async function buildScoringInput(userId: string): Promise<ScoringProfileI
     }
   }
 
-  const codingSolvedCount = codingStats.reduce((sum, stat) => {
-    const m = stat.metrics as Record<string, unknown>;
-    const solved = Number(m.solvedProblems ?? m.solvedCount ?? 0);
-    return sum + (Number.isFinite(solved) ? solved : 0);
-  }, 0);
+  const codingSolvedCount = summarizeCodingProblemMetrics(codingStats).totalSolved;
 
   const effectiveRole =
     prefs.targetRole === "Custom role" && prefs.customRole ? prefs.customRole : prefs.targetRole;
@@ -129,11 +130,7 @@ export async function getDashboardData(userId: string) {
     ? Number((githubStat.metrics as Record<string, unknown>).publicRepos ?? projects.length)
     : projects.filter((p) => p.provenance === "provider").length;
 
-  const codingSolved = codingStats
-    .filter((s) => s.provider !== "github")
-    .reduce((sum, stat) => sum + Number((stat.metrics as Record<string, unknown>).solvedProblems ?? 0), 0);
-
-  const primaryCodingStat = codingStats.find((s) => s.provider !== "github");
+  const codingSummary = summarizeCodingProblemMetrics(codingStats);
 
   const nextBestAction =
     accounts.filter((a) => a.status === "connected").length === 0
@@ -174,8 +171,10 @@ export async function getDashboardData(userId: string) {
     readiness,
     snapshot: {
       githubRepositories: githubRepos,
-      codingProblemsLabel: primaryCodingStat ? primaryCodingStat.provider.toUpperCase() : "CODING",
-      codingProblemsSolved: codingSolved,
+      codingProblemsLabel: codingSummary.primaryProvider,
+      codingProblemsSolved: codingSummary.hasVerifiedSolvedCount ? codingSummary.totalSolved : null,
+      codingProblemsAvailable: codingSummary.hasVerifiedSolvedCount,
+      codingProblemsVerifiedPlatforms: codingSummary.verifiedPlatformCount,
       projectsCount: projects.length,
     },
     connectedAccounts: accounts,

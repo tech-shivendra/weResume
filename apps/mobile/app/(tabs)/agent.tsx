@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View 
 import { FilterPill, PrimaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import { resolveAiKnowledgeCardState } from "../../src/lib/agentContextState";
 import { runGuardedUiAction } from "../../src/lib/uiError";
 import { ApiError, novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
@@ -160,9 +161,20 @@ export default function AiCareerAgentScreen() {
 
   const unified = profileQuery.data;
   const kbCtx = aiContextQuery.data;
-  const connectedList = ((unified?.connectedAccounts as Array<Record<string, any>>) ?? [])
-    .filter((a) => a.status === "connected")
-    .map((a) => a.provider);
+  const kbCardState = resolveAiKnowledgeCardState({
+    profileLoading: profileQuery.isLoading,
+    profileError: profileQuery.isError,
+    aiContextLoading: aiContextQuery.isLoading,
+    aiContextError: aiContextQuery.isError,
+    profileData: unified,
+    aiContextData: kbCtx,
+    errorMessage:
+      profileQuery.error instanceof Error
+        ? profileQuery.error.message
+        : aiContextQuery.error instanceof Error
+          ? aiContextQuery.error.message
+          : null,
+  });
   const messages = threadQuery.data?.messages ?? [];
 
   return (
@@ -197,14 +209,29 @@ export default function AiCareerAgentScreen() {
             </Pressable>
           </View>
         </View>
-        <Text style={styles.contextMain}>
-          {unified?.preferences?.targetRole ?? "Target role"} · {unified?.preferences?.experienceLevel ?? "Profile"} ·{" "}
-          {connectedList.length > 0 ? `${connectedList.join(", ")} connected` : "No external sync yet"}
-        </Text>
-        <Text style={styles.mutedText}>
-          {unified?.skills?.length ?? 0} skills · {unified?.projects?.length ?? 0} projects ·{" "}
-          {kbCtx ? `${kbCtx.indexedNodesCount} indexed knowledge nodes` : `Readiness ${unified?.careerProfile?.readinessScore ?? 0}/100`}
-        </Text>
+        {kbCardState.status === "loading" ? (
+          <View style={styles.kbLoadingRow}>
+            <ActivityIndicator size="small" color={novaColors.accent} />
+            <Text style={styles.mutedText}>Loading your verified career context…</Text>
+          </View>
+        ) : kbCardState.status === "error" ? (
+          <View style={styles.errorRow}>
+            <Text style={styles.errorText}>{kbCardState.message}</Text>
+            <Pressable
+              onPress={() => {
+                void profileQuery.refetch();
+                void aiContextQuery.refetch();
+              }}
+            >
+              <Text style={styles.accentLink}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.contextMain}>{kbCardState.contextLine}</Text>
+            <Text style={styles.mutedText}>{kbCardState.metricsLine}</Text>
+          </>
+        )}
 
         {kbExpanded && kbCtx?.snapshot?.contextJson?.careerProfile ? (
           <View style={styles.kbInspector}>
@@ -305,6 +332,7 @@ const styles = StyleSheet.create({
   userMsg: { fontFamily: novaFonts.semiBold, fontSize: 13, color: novaColors.textPrimary },
   aiMsg: { fontFamily: novaFonts.regular, fontSize: 12.5, lineHeight: 19, color: novaColors.textPrimary },
   kbInspector: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: novaColors.borderSubtle, gap: 6 },
+  kbLoadingRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
   kbLine: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textPrimary, lineHeight: 16 },
   evidenceText: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

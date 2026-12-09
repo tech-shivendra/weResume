@@ -175,6 +175,10 @@ export default function ResumePreviewScreen() {
         <Text style={styles.pageTitle}>Resume preview</Text>
         <View style={styles.headerActions}>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Delete resume"
+            hitSlop={8}
+            style={styles.headerActionBtn}
             onPress={() =>
               promptDeleteResume({
                 resumeId: resume.id,
@@ -198,7 +202,14 @@ export default function ResumePreviewScreen() {
           >
             <Text style={styles.deleteBtn}>{deleting ? "Deleting..." : "Delete"}</Text>
           </Pressable>
-          <Pressable onPress={handleExportPdf} disabled={exporting || deleting}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Export PDF on device"
+            hitSlop={8}
+            style={styles.headerActionBtn}
+            onPress={handleExportPdf}
+            disabled={exporting || deleting}
+          >
             <Text style={styles.pdfBtn}>{exporting ? "Exporting…" : "PDF (Device) ↗"}</Text>
           </Pressable>
         </View>
@@ -313,11 +324,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    flexWrap: "wrap",
+    gap: 10,
   },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
+    gap: 12,
+    flexShrink: 0,
+    marginLeft: "auto",
+  },
+  headerActionBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    minHeight: 36,
+    justifyContent: "center",
   },
   deleteBtn: {
     fontFamily: novaFonts.medium,
@@ -326,8 +347,10 @@ const styles = StyleSheet.create({
   },
   pageTitle: {
     fontFamily: novaFonts.semiBold,
-    fontSize: 25,
+    fontSize: 23,
+    lineHeight: 28,
     color: novaColors.textPrimary,
+    flexShrink: 1,
   },
   pdfBtn: {
     fontFamily: novaFonts.semiBold,

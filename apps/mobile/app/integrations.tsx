@@ -170,9 +170,9 @@ export default function IntegrationsScreen() {
                 onPress={() => openConnectModal(item)}
                 style={styles.appCard}
               >
-                <PlatformMark provider={item.provider} size={38} />
+                <PlatformMark provider={item.provider} size={34} />
                 <View style={styles.appDetails}>
-                  <Text style={styles.appName} numberOfLines={1}>
+                  <Text style={styles.appName} numberOfLines={2}>
                     {item.displayName}
                   </Text>
                   <View
@@ -239,7 +239,7 @@ export default function IntegrationsScreen() {
                   </Text>
                 </View>
                 <View style={styles.appDetails}>
-                  <Text style={styles.appName} numberOfLines={1}>
+                  <Text style={styles.appName} numberOfLines={2}>
                     {cs.displayName}
                   </Text>
                   <View style={[styles.actionPill, styles.pillPending]}>
@@ -424,26 +424,30 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
+    gap: 10,
   },
   appCard: {
-    width: "48%",
+    flexBasis: "47%",
+    flexGrow: 1,
+    minWidth: 144,
     backgroundColor: novaColors.surfaceCardAlt,
     borderColor: novaColors.borderSubtle,
     borderWidth: 1,
     borderRadius: novaRadii.buttonPrimary,
-    padding: 10,
+    padding: 9,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
+    gap: 8,
   },
   appDetails: {
     flex: 1,
+    flexShrink: 1,
     gap: 5,
   },
   appName: {
     fontFamily: novaFonts.semiBold,
-    fontSize: 12.5,
+    fontSize: 11.5,
+    lineHeight: 15,
     color: novaColors.textPrimary,
   },
   actionPill: {

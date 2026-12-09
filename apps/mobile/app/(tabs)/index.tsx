@@ -6,6 +6,7 @@ import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import { formatCodingSnapshotDisplay, formatTimeAwareGreeting } from "../../src/lib/dashboardDisplay";
 import { novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -100,13 +101,15 @@ export default function HomeDashboardScreen() {
     ctaLabel: string;
   };
 
+  const codingSnapshot = formatCodingSnapshotDisplay(data.snapshot);
+
   return (
     <NovaScreen refreshing={isRefetching} onRefresh={() => void handleRefreshDashboard()}>
       {/* Greeting header */}
       <View style={styles.greetingRow}>
         <View style={styles.greetingCopy}>
           <Text style={styles.dateLabel}>{formatTodayLabel()}</Text>
-          <Text style={styles.greetingText}>Good morning, {data.greeting.firstName}.</Text>
+          <Text style={styles.greetingText}>{formatTimeAwareGreeting(data.greeting.firstName)}</Text>
         </View>
         <Pressable
           accessibilityLabel="Open profile"
@@ -166,8 +169,16 @@ export default function HomeDashboardScreen() {
         </NovaCard>
         <NovaCard style={styles.metricCard}>
           <NovaEyebrow>{data.snapshot.codingProblemsLabel}</NovaEyebrow>
-          <Text style={styles.metricValue}>{data.snapshot.codingProblemsSolved}</Text>
-          <Text style={styles.mutedText}>Problems solved</Text>
+          <Text
+            style={[
+              styles.metricValue,
+              !codingSnapshot.isAvailable && styles.metricValueUnavailable,
+            ]}
+            numberOfLines={1}
+          >
+            {codingSnapshot.displayValue}
+          </Text>
+          <Text style={styles.mutedText}>{codingSnapshot.subtitle}</Text>
         </NovaCard>
       </View>
 
@@ -370,6 +381,11 @@ const styles = StyleSheet.create({
     fontFamily: novaFonts.semiBold,
     fontSize: 24,
     color: novaColors.textPrimary,
+  },
+  metricValueUnavailable: {
+    fontSize: 16,
+    lineHeight: 28,
+    color: novaColors.textSecondary,
   },
   quickRow: {
     flexDirection: "row",

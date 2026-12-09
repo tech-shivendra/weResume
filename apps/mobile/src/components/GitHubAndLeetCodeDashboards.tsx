@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { runGuardedUiAction } from "../lib/uiError";
+import { formatMetricTileValue } from "../lib/dashboardDisplay";
 import { ApiError, novaApi } from "../services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../theme/tokens";
 import { NovaCard, NovaEyebrow } from "./NovaCard";
@@ -97,11 +98,15 @@ export function GitHubAndLeetCodeDashboards() {
       {gh?.connected ? (
         <NovaCard>
           <View style={styles.rowBetween}>
-            <View>
+            <View style={styles.flex}>
               <NovaEyebrow>GITHUB INTELLIGENCE ENGINE</NovaEyebrow>
               <Text style={styles.sectionTitle}>Repository Analytics & AI Reports</Text>
             </View>
-            <Pressable onPress={() => void handleSyncRepos()} disabled={syncingRepos}>
+            <Pressable
+              onPress={() => void handleSyncRepos()}
+              disabled={syncingRepos}
+              style={styles.refreshChipBtn}
+            >
               <Text style={styles.accentLink}>{syncingRepos ? "Syncing..." : "Refresh repos"}</Text>
             </Pressable>
           </View>
@@ -235,30 +240,25 @@ export function GitHubAndLeetCodeDashboards() {
           <NovaEyebrow>LEETCODE PERFORMANCE ANALYTICS</NovaEyebrow>
           <Text style={styles.sectionTitle}>{leetCodeStat?.handle}</Text>
           <View style={styles.metricsRow}>
-            <View style={styles.metricTile}>
-              <Text style={styles.metricValue}>
-                {typeof lcMetrics.solvedProblems === "number" ? lcMetrics.solvedProblems : "N/A"}
-              </Text>
-              <Text style={styles.metricLabel}>Total Solved</Text>
-            </View>
-            <View style={styles.metricTile}>
-              <Text style={styles.metricValue}>
-                {typeof lcMetrics.easySolved === "number" ? lcMetrics.easySolved : "Unavailable"}
-              </Text>
-              <Text style={styles.metricLabel}>Easy</Text>
-            </View>
-            <View style={styles.metricTile}>
-              <Text style={styles.metricValue}>
-                {typeof lcMetrics.mediumSolved === "number" ? lcMetrics.mediumSolved : "Unavailable"}
-              </Text>
-              <Text style={styles.metricLabel}>Medium</Text>
-            </View>
-            <View style={styles.metricTile}>
-              <Text style={styles.metricValue}>
-                {typeof lcMetrics.hardSolved === "number" ? lcMetrics.hardSolved : "Unavailable"}
-              </Text>
-              <Text style={styles.metricLabel}>Hard</Text>
-            </View>
+            {[
+              { label: "Total Solved", raw: lcMetrics.solvedProblems },
+              { label: "Easy", raw: lcMetrics.easySolved },
+              { label: "Medium", raw: lcMetrics.mediumSolved },
+              { label: "Hard", raw: lcMetrics.hardSolved },
+            ].map((item) => {
+              const formatted = formatMetricTileValue(item.raw);
+              return (
+                <View key={item.label} style={styles.metricTile}>
+                  <Text
+                    style={[styles.metricValue, formatted.isUnavailable && styles.metricValueUnavailable]}
+                    numberOfLines={1}
+                  >
+                    {formatted.text}
+                  </Text>
+                  <Text style={styles.metricLabel}>{item.label}</Text>
+                </View>
+              );
+            })}
           </View>
           <Text style={styles.techSummary}>
             Contest rating: {typeof lcMetrics.rating === "number" ? lcMetrics.rating : "Unavailable"} · Ranking:{" "}
@@ -273,20 +273,30 @@ export function GitHubAndLeetCodeDashboards() {
 const styles = StyleSheet.create({
   container: { gap: 14 },
   flex: { flex: 1 },
-  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 },
+  refreshChipBtn: { flexShrink: 0, marginLeft: "auto", paddingVertical: 4 },
   sectionTitle: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
   accentLink: { fontFamily: novaFonts.semiBold, fontSize: 11.5, color: novaColors.accent },
   errorText: { fontFamily: novaFonts.medium, fontSize: 11, color: novaColors.danger },
-  metricsRow: { flexDirection: "row", gap: 8 },
+  metricsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   metricTile: {
-    flex: 1,
+    flexBasis: "47%",
+    flexGrow: 1,
+    minWidth: 118,
     backgroundColor: novaColors.surfaceSoftTint,
     borderRadius: novaRadii.buttonSecondary,
-    padding: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
     alignItems: "center",
+    gap: 2,
   },
-  metricValue: { fontFamily: novaFonts.semiBold, fontSize: 13, color: novaColors.textPrimary },
-  metricLabel: { fontFamily: novaFonts.regular, fontSize: 9.5, color: novaColors.textSecondary },
+  metricValue: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
+  metricValueUnavailable: {
+    fontFamily: novaFonts.medium,
+    fontSize: 12,
+    color: novaColors.textSecondary,
+  },
+  metricLabel: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
   techSummary: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textSecondary, lineHeight: 16 },
   repoCard: {
     backgroundColor: novaColors.surfaceSoftTint,
