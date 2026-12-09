@@ -8,6 +8,7 @@ import { env } from "../config/env.js";
 import { tokenManager } from "../connectors/core.js";
 import { getStore } from "../db/index.js";
 import type { GitHubRepositoryRecord } from "../db/types.js";
+import { githubRestGet } from "../lib/githubApi.js";
 import { AppError } from "../middleware/validate.js";
 
 const EXCLUDED_PATH_REGEX =
@@ -91,36 +92,7 @@ export function classifyRepositoryRole(params: {
 }
 
 async function githubApiGet<T>(url: string, accessToken?: string): Promise<{ data: T; etag?: string }> {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "weResume-Career-Intelligence",
-    "X-GitHub-Api-Version": "2022-11-28",
-  };
-  if (accessToken) {
-    headers.Authorization = `Bearer ${accessToken}`;
-  }
-
-  const res = await fetch(url, { headers });
-  const remaining = res.headers.get("x-ratelimit-remaining");
-  if ((res.status === 403 || res.status === 429) && remaining === "0") {
-    const resetUnix = Number(res.headers.get("x-ratelimit-reset") ?? "0");
-    const resetAt = resetUnix > 0 ? new Date(resetUnix * 1000).toISOString() : "soon";
-    throw new AppError(429, `GitHub API rate limit reached. Resets at ${resetAt}.`, "GITHUB_RATE_LIMITED");
-  }
-  if (res.status === 401) {
-    throw new AppError(401, "GitHub token expired or revoked. Please reconnect GitHub.", "PROVIDER_AUTH_EXPIRED");
-  }
-  if (res.status === 404) {
-    throw new AppError(404, "GitHub resource not found or not accessible with current permissions.", "PROVIDER_NOT_FOUND");
-  }
-  if (!res.ok) {
-    throw new AppError(502, `GitHub API returned status ${res.status}.`, "PROVIDER_ERROR");
-  }
-
-  return {
-    data: (await res.json()) as T,
-    etag: res.headers.get("etag") ?? undefined,
-  };
+  return githubRestGet<T>(url, accessToken);
 }
 
 interface RawGitHubRepoApi {
@@ -159,17 +131,41 @@ export async function discoverAndPersistGitHubRepositories(userId: string): Prom
   if (account.authMode === "oauth" && !accessToken) {
     await store.upsertConnectedAccount(userId, {
       provider: "github",
+      externalUserId: account.externalUserId,
+      usernameOrUrl: account.usernameOrUrl,
       authMode: account.authMode,
       status: "needs_attention",
       syncState: "permission_required",
+      scopes: account.scopes,
+      metadata: account.metadata,
+      lastSyncedAt: account.lastSyncedAt,
       lastError: "GitHub OAuth token missing or expired. Reconnect GitHub.",
     });
     throw new AppError(401, "GitHub token missing or expired. Please reconnect.", "PROVIDER_AUTH_EXPIRED");
   }
 
-  const userLogin = account.usernameOrUrl ?? "";
+  const userLogin = account.usernameOrUrl?.trim() ?? "";
+  if (account.authMode !== "oauth" && !userLogin) {
+    await store.upsertConnectedAccount(userId, {
+      provider: "github",
+      externalUserId: account.externalUserId,
+      usernameOrUrl: account.usernameOrUrl,
+      authMode: account.authMode,
+      status: "needs_attention",
+      syncState: "permission_required",
+      scopes: account.scopes,
+      metadata: account.metadata,
+      lastSyncedAt: account.lastSyncedAt,
+      lastError: "GitHub handle is missing. Enter your GitHub username or connect with GitHub OAuth.",
+    });
+    throw new AppError(
+      400,
+      "GitHub username missing on connected account. Enter your GitHub username or connect with GitHub OAuth.",
+      "GITHUB_HANDLE_MISSING",
+    );
+  }
   if (!userLogin) {
-    throw new AppError(400, "GitHub username missing on connected account.");
+    throw new AppError(400, "GitHub username missing on connected account.", "GITHUB_HANDLE_MISSING");
   }
 
   const includePrivate = account.scopes.some((s) => s === "repo" || s === "read:repo");
@@ -189,19 +185,23 @@ export async function discoverAndPersistGitHubRepositories(userId: string): Prom
     if (data.length < 100) break;
   }
 
+  const existingRepos = await store.listGitHubRepositories(userId);
+  const existingByExternalId = new Map(existingRepos.map((repo) => [repo.externalId, repo]));
   const nonForks = discovered.filter((r) => !r.fork);
   const persisted: GitHubRepositoryRecord[] = [];
   for (const r of nonForks) {
+    const externalId = `github:repo:${r.id}`;
+    const existingRepo = existingByExternalId.get(externalId);
     const ownerLogin = r.owner?.login ?? userLogin;
     const roleInfo = classifyRepositoryRole({
       ownerLogin,
       userLogin,
       permissions: r.permissions,
       contributorsCount: 1,
-      userCommitCount: 0,
+      userCommitCount: existingRepo?.commitCount ?? 0,
     });
     const saved = await store.upsertGitHubRepository(userId, {
-      externalId: `github:repo:${r.id}`,
+      externalId,
       fullName: r.full_name,
       name: r.name,
       description: r.description,
@@ -213,17 +213,17 @@ export async function discoverAndPersistGitHubRepositories(userId: string): Prom
       stars: r.stargazers_count ?? 0,
       forks: r.forks_count ?? 0,
       userRole: roleInfo.role,
-      commitCount: 0,
-      prCount: 0,
+      commitCount: existingRepo?.commitCount ?? 0,
+      prCount: existingRepo?.prCount ?? 0,
       repoCreatedAt: r.created_at ?? null,
       repoUpdatedAt: r.updated_at ?? null,
-      lastAnalyzedAt: null,
-      includedInProfile: true,
-      includedInResume: (r.stargazers_count ?? 0) > 0 || !r.private,
-      analysisReport: null,
-      fileTreeSummary: [],
-      evidenceUrls: [r.html_url],
-      userApproved: true,
+      lastAnalyzedAt: existingRepo?.lastAnalyzedAt ?? null,
+      includedInProfile: existingRepo?.includedInProfile ?? true,
+      includedInResume: existingRepo?.includedInResume ?? ((r.stargazers_count ?? 0) > 0 || !r.private),
+      analysisReport: existingRepo?.analysisReport ?? null,
+      fileTreeSummary: existingRepo?.fileTreeSummary ?? [],
+      evidenceUrls: existingRepo?.evidenceUrls?.length ? existingRepo.evidenceUrls : [r.html_url],
+      userApproved: existingRepo?.userApproved ?? true,
     });
     persisted.push(saved);
   }
@@ -437,7 +437,12 @@ export async function analyzeGitHubRepository(userId: string, repoId: string): P
       }
     }
   } catch (err) {
-    if (err instanceof AppError && (err.code === "GITHUB_RATE_LIMITED" || err.code === "PROVIDER_AUTH_EXPIRED")) {
+    if (
+      err instanceof AppError &&
+      (err.code === "GITHUB_RATE_LIMITED" ||
+        err.code === "PROVIDER_AUTH_EXPIRED" ||
+        err.code === "PROVIDER_PERMISSION_DENIED")
+    ) {
       throw err;
     }
   }

@@ -7,6 +7,7 @@ import { dataNormalizer, syncManager } from "../connectors/core.js";
 import { getConnector } from "../connectors/registry.js";
 import { getStore } from "../db/index.js";
 import type { SyncJobRecord } from "../db/types.js";
+import { GitHubRateLimitError } from "../lib/githubApi.js";
 import { logger } from "../lib/logger.js";
 import { AppError } from "../middleware/validate.js";
 import { ingestUserCareerKnowledge } from "./knowledgeBaseService.js";
@@ -21,6 +22,14 @@ async function applyNormalizedSync(userId: string, provider: PlatformProvider, j
   const account = await store.getConnectedAccount(userId, job.connectedAccountId);
   if (!account) {
     throw new Error("Connected account no longer exists.");
+  }
+
+  if (provider === "github" && account.authMode === "public_handle" && !account.usernameOrUrl?.trim()) {
+    throw new AppError(
+      400,
+      "GitHub handle is missing. Enter your GitHub username or connect with GitHub OAuth.",
+      "GITHUB_HANDLE_MISSING",
+    );
   }
 
   const settings = await store.getAdminSettings();
@@ -169,32 +178,35 @@ async function applyNormalizedSync(userId: string, provider: PlatformProvider, j
 
   await dataNormalizer.normalizeBundleToCareerRecords(userId, provider, bundle).catch(() => {});
   if (provider === "github") {
+    const existingRepos = await store.listGitHubRepositories(userId).catch(() => []);
+    const existingByExternalId = new Map(existingRepos.map((repo) => [repo.externalId, repo]));
     for (const proj of bundle.projects) {
+      const existingRepo = existingByExternalId.get(proj.externalId);
       await store
         .upsertGitHubRepository(userId, {
           externalId: proj.externalId,
-          fullName: proj.fullName ?? `${account.usernameOrUrl ?? "user"}/${proj.title}`,
+          fullName: proj.fullName ?? existingRepo?.fullName ?? `${account.usernameOrUrl ?? "user"}/${proj.title}`,
           name: proj.title,
           description: proj.description,
           htmlUrl: proj.repoUrl ?? proj.sourceUrl,
           homepage: proj.liveUrl,
-          visibility: proj.visibility ?? "public",
-          primaryLanguage: proj.techStack[0] ?? null,
+          visibility: proj.visibility ?? existingRepo?.visibility ?? "public",
+          primaryLanguage: proj.techStack[0] ?? existingRepo?.primaryLanguage ?? null,
           topics: proj.techStack.slice(1),
           stars: proj.stars,
-          forks: 0,
-          userRole: "owner",
-          commitCount: 0,
-          prCount: 0,
-          repoCreatedAt: null,
+          forks: existingRepo?.forks ?? 0,
+          userRole: existingRepo?.userRole ?? "owner",
+          commitCount: existingRepo?.commitCount ?? 0,
+          prCount: existingRepo?.prCount ?? 0,
+          repoCreatedAt: existingRepo?.repoCreatedAt ?? null,
           repoUpdatedAt: now,
-          lastAnalyzedAt: null,
-          includedInProfile: true,
-          includedInResume: true,
-          analysisReport: null,
-          fileTreeSummary: [],
+          lastAnalyzedAt: existingRepo?.lastAnalyzedAt ?? null,
+          includedInProfile: existingRepo?.includedInProfile ?? true,
+          includedInResume: existingRepo?.includedInResume ?? true,
+          analysisReport: existingRepo?.analysisReport ?? null,
+          fileTreeSummary: existingRepo?.fileTreeSummary ?? [],
           evidenceUrls: [proj.repoUrl ?? proj.sourceUrl],
-          userApproved: true,
+          userApproved: existingRepo?.userApproved ?? true,
         })
         .catch(() => {});
     }
@@ -222,10 +234,22 @@ export async function executeSyncJob(job: SyncJobRecord): Promise<SyncJobRecord>
   } catch (err) {
     const message = err instanceof Error ? err.message : "Sync failed";
     const maxAttempts = 3;
-    const isAuthError = message.toLowerCase().includes("reconnect") || message.toLowerCase().includes("expired");
+    const isRateLimited =
+      err instanceof GitHubRateLimitError || (err instanceof AppError && err.code === "GITHUB_RATE_LIMITED");
+    const isMissingPrereqOrAuth =
+      !isRateLimited &&
+      ((err instanceof AppError &&
+        (err.code === "PROVIDER_AUTH_EXPIRED" ||
+          err.code === "PROVIDER_PERMISSION_DENIED" ||
+          err.code === "GITHUB_HANDLE_MISSING" ||
+          err.code === "GITHUB_NOT_CONNECTED")) ||
+        (message.toLowerCase().includes("reconnect") && !message.toLowerCase().includes("rate limit")) ||
+        message.toLowerCase().includes("expired"));
 
-    if (!isAuthError && attempt < maxAttempts) {
-      const backoffMs = Math.pow(2, attempt) * 1500;
+    if (!isMissingPrereqOrAuth && attempt < maxAttempts) {
+      const retryAfterMs =
+        err instanceof GitHubRateLimitError ? Math.max(0, err.retryAfterSeconds * 1000) : 0;
+      const backoffMs = Math.max(Math.pow(2, attempt) * 1500, retryAfterMs);
       await store.updateSyncJob(job.id, {
         status: "queued",
         attemptCount: attempt,
@@ -243,9 +267,14 @@ export async function executeSyncJob(job: SyncJobRecord): Promise<SyncJobRecord>
       if (acc) {
         await store.upsertConnectedAccount(job.userId, {
           provider: acc.provider,
+          externalUserId: acc.externalUserId,
+          usernameOrUrl: acc.usernameOrUrl,
           authMode: acc.authMode,
-          status: isAuthError ? "needs_attention" : acc.status,
-          syncState: isAuthError ? "permission_required" : "failed",
+          status: isMissingPrereqOrAuth ? "needs_attention" : acc.status,
+          syncState: isMissingPrereqOrAuth ? "permission_required" : "failed",
+          scopes: acc.scopes,
+          metadata: acc.metadata,
+          lastSyncedAt: acc.lastSyncedAt,
           lastError: message,
         });
       }
@@ -301,7 +330,11 @@ export async function syncAllConnectedAccounts(
     if (!canSyncLive || acc.status === "disconnected") {
       continue;
     }
-    if (acc.provider === "github" && acc.authMode === "oauth" && !acc.usernameOrUrl) {
+    if (acc.status === "needs_attention" || acc.syncState === "permission_required") {
+      skippedProviders.push(acc.provider);
+      continue;
+    }
+    if (acc.provider === "github" && !acc.usernameOrUrl?.trim()) {
       skippedProviders.push(acc.provider);
       continue;
     }
@@ -314,11 +347,15 @@ export async function syncAllConnectedAccounts(
     }
 
     try {
-      await enqueueSyncJob(userId, acc.id, acc.provider, {
+      const completedJob = await enqueueSyncJob(userId, acc.id, acc.provider, {
         runImmediately: true,
         idempotencyKey: crypto.randomUUID(),
       });
-      syncedProviders.push(acc.provider);
+      if (completedJob.status === "succeeded") {
+        syncedProviders.push(acc.provider);
+      } else {
+        skippedProviders.push(acc.provider);
+      }
     } catch {
       skippedProviders.push(acc.provider);
     }

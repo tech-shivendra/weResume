@@ -50,3 +50,52 @@ export function formatMetricTileValue(value: unknown): { text: string; isUnavail
   }
   return { text: "Unavailable", isUnavailable: true };
 }
+
+export interface GitHubSnapshotDisplay {
+  displayValue: string;
+  subtitle: string;
+  isStale: boolean;
+}
+
+export function formatGitHubSnapshotDisplay(snapshot?: {
+  githubRepositories?: number | null;
+  githubRepositoriesFreshness?: "fresh" | "stale" | "unavailable";
+} | null): GitHubSnapshotDisplay {
+  const count = typeof snapshot?.githubRepositories === "number" ? snapshot.githubRepositories : 0;
+  const freshness = snapshot?.githubRepositoriesFreshness;
+  if (freshness === "unavailable" && count === 0) {
+    return {
+      displayValue: "0",
+      subtitle: "Repositories",
+      isStale: false,
+    };
+  }
+  if (freshness === "stale") {
+    return {
+      displayValue: String(count),
+      subtitle: "Cached repos · sync needed",
+      isStale: true,
+    };
+  }
+  return {
+    displayValue: String(count),
+    subtitle: "Repositories",
+    isStale: false,
+  };
+}
+
+export function formatConnectedAccountStatusLabel(account: {
+  status?: string | null;
+  syncState?: string | null;
+}): { label: string; needsAttention: boolean } {
+  if (account.syncState === "permission_required" || account.status === "needs_attention") {
+    return { label: "Re-auth needed", needsAttention: true };
+  }
+  if (account.syncState === "failed") {
+    return { label: "Sync failed", needsAttention: true };
+  }
+  if (account.status === "pending") {
+    return { label: "Pending", needsAttention: false };
+  }
+  return { label: "Connected", needsAttention: false };
+}

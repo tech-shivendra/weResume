@@ -6,7 +6,12 @@ import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
-import { formatCodingSnapshotDisplay, formatTimeAwareGreeting } from "../../src/lib/dashboardDisplay";
+import {
+  formatCodingSnapshotDisplay,
+  formatConnectedAccountStatusLabel,
+  formatGitHubSnapshotDisplay,
+  formatTimeAwareGreeting,
+} from "../../src/lib/dashboardDisplay";
 import { novaApi } from "../../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
@@ -93,7 +98,9 @@ export default function HomeDashboardScreen() {
     disclaimer: string;
   };
   const accounts = (data.connectedAccounts as Array<Record<string, any>>) ?? [];
-  const connectedOnly = accounts.filter((a) => a.status === "connected");
+  const connectedOnly = accounts.filter(
+    (a) => a.status === "connected" || a.status === "needs_attention",
+  );
   const nextAction = data.nextBestAction as {
     title: string;
     description: string;
@@ -102,6 +109,7 @@ export default function HomeDashboardScreen() {
   };
 
   const codingSnapshot = formatCodingSnapshotDisplay(data.snapshot);
+  const githubSnapshot = formatGitHubSnapshotDisplay(data.snapshot);
 
   return (
     <NovaScreen refreshing={isRefetching} onRefresh={() => void handleRefreshDashboard()}>
@@ -164,8 +172,8 @@ export default function HomeDashboardScreen() {
       <View style={styles.metricPair}>
         <NovaCard style={styles.metricCard}>
           <NovaEyebrow>GITHUB</NovaEyebrow>
-          <Text style={styles.metricValue}>{data.snapshot.githubRepositories}</Text>
-          <Text style={styles.mutedText}>Repositories</Text>
+          <Text style={styles.metricValue}>{githubSnapshot.displayValue}</Text>
+          <Text style={styles.mutedText}>{githubSnapshot.subtitle}</Text>
         </NovaCard>
         <NovaCard style={styles.metricCard}>
           <NovaEyebrow>{data.snapshot.codingProblemsLabel}</NovaEyebrow>
@@ -202,25 +210,30 @@ export default function HomeDashboardScreen() {
             No platforms connected yet. Connect GitHub or a coding platform to verify your activity.
           </Text>
         ) : (
-          connectedOnly.slice(0, 3).map((acc) => (
-            <Pressable
-              key={acc.id}
-              onPress={() => router.push("/(tabs)/profile")}
-              style={styles.accountRow}
-            >
-              <PlatformMark provider={acc.provider} size={34} />
-              <View style={styles.accountInfo}>
-                <Text style={styles.accountName}>
-                  {acc.provider.charAt(0).toUpperCase() + acc.provider.slice(1)}
+          connectedOnly.slice(0, 3).map((acc) => {
+            const statusInfo = formatConnectedAccountStatusLabel(acc);
+            return (
+              <Pressable
+                key={acc.id}
+                onPress={() => router.push(statusInfo.needsAttention ? "/integrations" : "/(tabs)/profile")}
+                style={styles.accountRow}
+              >
+                <PlatformMark provider={acc.provider} size={34} />
+                <View style={styles.accountInfo}>
+                  <Text style={styles.accountName}>
+                    {acc.provider.charAt(0).toUpperCase() + acc.provider.slice(1)}
+                  </Text>
+                  <Text style={styles.mutedText}>
+                    {acc.usernameOrUrl ? `${acc.usernameOrUrl} · ` : ""}
+                    {acc.lastSyncedAt ? "synced recently" : "linked"}
+                  </Text>
+                </View>
+                <Text style={statusInfo.needsAttention ? styles.statusWarning : styles.statusConnected}>
+                  {statusInfo.label}
                 </Text>
-                <Text style={styles.mutedText}>
-                  {acc.usernameOrUrl ? `${acc.usernameOrUrl} · ` : ""}
-                  {acc.lastSyncedAt ? "synced recently" : "linked"}
-                </Text>
-              </View>
-              <Text style={styles.statusConnected}>Connected</Text>
-            </Pressable>
-          ))
+              </Pressable>
+            );
+          })
         )}
         <Pressable onPress={() => router.push("/integrations")}>
           <Text style={styles.accentAction}>+ Connect another platform</Text>
@@ -437,6 +450,11 @@ const styles = StyleSheet.create({
     fontFamily: novaFonts.medium,
     fontSize: 11,
     color: novaColors.success,
+  },
+  statusWarning: {
+    fontFamily: novaFonts.semiBold,
+    fontSize: 11,
+    color: novaColors.danger,
   },
   accentAction: {
     fontFamily: novaFonts.semiBold,

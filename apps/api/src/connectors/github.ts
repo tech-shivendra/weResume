@@ -2,6 +2,7 @@ import { env } from "../config/env.js";
 import { getStore } from "../db/index.js";
 import type { ConnectedAccountRecord } from "../db/types.js";
 import { decryptSecret, encryptSecret, generateOAuthState, generatePkcePair } from "../lib/crypto.js";
+import { githubRestGet } from "../lib/githubApi.js";
 import { AppError } from "../middleware/validate.js";
 import {
   PLATFORM_DESCRIPTORS,
@@ -193,48 +194,42 @@ export class GitHubConnector implements PlatformConnector {
   }
 
   private async githubFetch<T>(url: string, accessToken?: string): Promise<T> {
-    const headers: Record<string, string> = {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "Nova-Career-Intelligence",
-      "X-GitHub-Api-Version": "2022-11-28",
-    };
-    if (accessToken) {
-      headers.Authorization = `Bearer ${accessToken}`;
-    }
-
-    const res = await fetch(url, { headers });
-    if (res.status === 401 || res.status === 403) {
-      throw new AppError(401, "GitHub authorization expired or rate-limited. Reconnect GitHub.", "PROVIDER_AUTH_EXPIRED");
-    }
-    if (res.status === 404) {
-      throw new AppError(404, "GitHub account was not found. Check your username and retry.", "PROVIDER_NOT_FOUND");
-    }
-    if (!res.ok) {
-      throw new AppError(502, `GitHub API returned status ${res.status}.`, "PROVIDER_ERROR");
-    }
-    return (await res.json()) as T;
+    const { data } = await githubRestGet<T>(url, accessToken);
+    return data;
   }
 
   async fetchProfile(account: ConnectedAccountRecord, accessToken?: string): Promise<Record<string, unknown>> {
     if (accessToken) {
       return this.githubFetch<Record<string, unknown>>("https://api.github.com/user", accessToken);
     }
-    if (!account.usernameOrUrl) {
-      throw new AppError(400, "GitHub handle is missing.");
+    if (!account.usernameOrUrl?.trim()) {
+      throw new AppError(
+        400,
+        "GitHub handle is missing. Enter your GitHub username or connect with GitHub OAuth.",
+        "GITHUB_HANDLE_MISSING",
+      );
     }
     return this.githubFetch<Record<string, unknown>>(
-      `https://api.github.com/users/${encodeURIComponent(account.usernameOrUrl)}`,
+      `https://api.github.com/users/${encodeURIComponent(account.usernameOrUrl.trim())}`,
     );
   }
 
   async fetchActivities(account: ConnectedAccountRecord, accessToken?: string): Promise<Record<string, unknown>> {
+    if (!accessToken && !account.usernameOrUrl?.trim()) {
+      throw new AppError(
+        400,
+        "GitHub handle is missing. Enter your GitHub username or connect with GitHub OAuth.",
+        "GITHUB_HANDLE_MISSING",
+      );
+    }
+
     const allRepos: GitHubRepo[] = [];
     const includePrivate = account.scopes.some((s) => s === "repo" || s === "read:repo");
 
     for (let page = 1; page <= 3; page += 1) {
       const reposUrl = accessToken
         ? `https://api.github.com/user/repos?sort=updated&per_page=100&page=${page}&affiliation=owner,collaborator,organization_member`
-        : `https://api.github.com/users/${encodeURIComponent(account.usernameOrUrl ?? "")}/repos?sort=updated&per_page=100&page=${page}&type=owner`;
+        : `https://api.github.com/users/${encodeURIComponent(account.usernameOrUrl?.trim() ?? "")}/repos?sort=updated&per_page=100&page=${page}&type=owner`;
 
       const pageRepos = await this.githubFetch<GitHubRepo[]>(reposUrl, accessToken);
       if (!Array.isArray(pageRepos) || pageRepos.length === 0) break;
@@ -321,22 +316,51 @@ export class GitHubConnector implements PlatformConnector {
       if (!cred) {
         await store.upsertConnectedAccount(account.userId, {
           provider: "github",
+          externalUserId: account.externalUserId,
+          usernameOrUrl: account.usernameOrUrl,
           authMode: account.authMode,
           status: "needs_attention",
+          syncState: "permission_required",
+          scopes: account.scopes,
+          metadata: account.metadata,
+          lastSyncedAt: account.lastSyncedAt,
           lastError: "Missing OAuth token. Please reconnect GitHub.",
         });
         throw new AppError(401, "Missing GitHub credentials. Reconnect required.", "PROVIDER_AUTH_EXPIRED");
       }
-      accessToken = decryptSecret({
-        ciphertext: cred.ciphertext,
-        iv: cred.iv,
-        authTag: cred.authTag,
-      });
+      try {
+        accessToken = decryptSecret({
+          ciphertext: cred.ciphertext,
+          iv: cred.iv,
+          authTag: cred.authTag,
+        });
+      } catch {
+        await store.upsertConnectedAccount(account.userId, {
+          provider: "github",
+          externalUserId: account.externalUserId,
+          usernameOrUrl: account.usernameOrUrl,
+          authMode: account.authMode,
+          status: "needs_attention",
+          syncState: "permission_required",
+          scopes: account.scopes,
+          metadata: account.metadata,
+          lastSyncedAt: account.lastSyncedAt,
+          lastError: "Unable to decrypt GitHub OAuth credentials. Please reconnect GitHub.",
+        });
+        throw new AppError(401, "GitHub credentials require reconnection.", "PROVIDER_AUTH_EXPIRED");
+      }
+    } else if (!account.usernameOrUrl?.trim()) {
+      throw new AppError(
+        400,
+        "GitHub handle is missing. Enter your GitHub username or connect with GitHub OAuth.",
+        "GITHUB_HANDLE_MISSING",
+      );
     }
 
     const profile = await this.fetchProfile(account, accessToken);
+    const resolvedLogin = String((profile as unknown as GitHubUser).login || account.usernameOrUrl || "").trim();
     const activities = await this.fetchActivities(
-      { ...account, usernameOrUrl: String((profile as unknown as GitHubUser).login || account.usernameOrUrl) },
+      { ...account, usernameOrUrl: resolvedLogin },
       accessToken,
     );
     const bundle = await this.normalizeData(account, profile, activities);
@@ -344,9 +368,11 @@ export class GitHubConnector implements PlatformConnector {
     await store.upsertConnectedAccount(account.userId, {
       provider: "github",
       externalUserId: String((profile as unknown as GitHubUser).id),
-      usernameOrUrl: String((profile as unknown as GitHubUser).login),
+      usernameOrUrl: resolvedLogin,
       authMode: account.authMode,
       status: "connected",
+      syncState: "up_to_date",
+      scopes: account.scopes,
       metadata: {
         profileUrl: (profile as unknown as GitHubUser).html_url,
         publicRepos: (profile as unknown as GitHubUser).public_repos,

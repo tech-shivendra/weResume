@@ -70,11 +70,13 @@ export class SupabaseNovaStore implements NovaStore {
   private admin: SupabaseClient;
   private ephemeralOAuthStates = new Map<string, OAuthStateRecord>();
 
-  constructor() {
-    this.admin = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: { fetch: createTimeoutFetch(15_000) },
-    });
+  constructor(adminClient?: SupabaseClient) {
+    this.admin =
+      adminClient ??
+      createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { fetch: createTimeoutFetch(15_000) },
+      });
   }
 
   getAdminClient(): SupabaseClient {
@@ -340,33 +342,77 @@ export class SupabaseNovaStore implements NovaStore {
             ? "connected"
             : "disconnected");
 
-    const data = must(
-      await this.admin
-        .from("connected_accounts")
-        .upsert(
-          {
-            user_id: userId,
-            provider: input.provider,
-            external_user_id: input.externalUserId ?? null,
-            username_or_url: input.usernameOrUrl ?? null,
-            auth_mode: input.authMode,
-            status: input.status,
-            sync_state: resolvedSyncState,
-            ...(input.cursorOrEtag !== undefined ? { cursor_or_etag: input.cursorOrEtag } : {}),
-            ...(input.lastIncrementalSyncAt !== undefined
-              ? { last_incremental_sync_at: input.lastIncrementalSyncAt }
-              : {}),
-            scopes: input.scopes ?? [],
-            metadata: input.metadata ?? {},
-            last_synced_at: input.lastSyncedAt ?? null,
-            last_error: input.lastError ?? null,
-          },
-          { onConflict: "user_id,provider" },
-        )
-        .select("*")
-        .single(),
-    );
-    return this.mapAccount(data);
+    const buildPatch = (): Record<string, unknown> => {
+      const patch: Record<string, unknown> = {
+        auth_mode: input.authMode,
+        status: input.status,
+        sync_state: resolvedSyncState,
+      };
+      if (input.externalUserId !== undefined) patch.external_user_id = input.externalUserId;
+      if (input.usernameOrUrl !== undefined) patch.username_or_url = input.usernameOrUrl;
+      if (input.cursorOrEtag !== undefined) patch.cursor_or_etag = input.cursorOrEtag;
+      if (input.lastIncrementalSyncAt !== undefined) patch.last_incremental_sync_at = input.lastIncrementalSyncAt;
+      if (input.scopes !== undefined) patch.scopes = input.scopes;
+      if (input.metadata !== undefined) patch.metadata = input.metadata;
+      if (input.lastSyncedAt !== undefined) patch.last_synced_at = input.lastSyncedAt;
+      if (input.lastError !== undefined) patch.last_error = input.lastError;
+      return patch;
+    };
+
+    const existing = await this.getConnectedAccountByProvider(userId, input.provider);
+    if (existing) {
+      // Sparse column update preserves omitted fields while still honoring explicit null, [], and {}.
+      const data = must(
+        await this.admin
+          .from("connected_accounts")
+          .update(buildPatch())
+          .eq("id", existing.id)
+          .eq("user_id", userId)
+          .select("*")
+          .single(),
+      );
+      return this.mapAccount(data);
+    }
+
+    const insertRes = await this.admin
+      .from("connected_accounts")
+      .insert({
+        user_id: userId,
+        provider: input.provider,
+        external_user_id: input.externalUserId ?? null,
+        username_or_url: input.usernameOrUrl ?? null,
+        auth_mode: input.authMode,
+        status: input.status,
+        sync_state: resolvedSyncState,
+        ...(input.cursorOrEtag !== undefined ? { cursor_or_etag: input.cursorOrEtag } : {}),
+        ...(input.lastIncrementalSyncAt !== undefined
+          ? { last_incremental_sync_at: input.lastIncrementalSyncAt }
+          : {}),
+        scopes: input.scopes ?? [],
+        metadata: input.metadata ?? {},
+        last_synced_at: input.lastSyncedAt ?? null,
+        last_error: input.lastError ?? null,
+      })
+      .select("*")
+      .single();
+
+    if (insertRes.error && (insertRes.error as { code?: string }).code === "23505") {
+      const raced = await this.getConnectedAccountByProvider(userId, input.provider);
+      if (raced) {
+        const data = must(
+          await this.admin
+            .from("connected_accounts")
+            .update(buildPatch())
+            .eq("id", raced.id)
+            .eq("user_id", userId)
+            .select("*")
+            .single(),
+        );
+        return this.mapAccount(data);
+      }
+    }
+
+    return this.mapAccount(must(insertRes));
   }
 
   async deleteConnectedAccount(userId: string, accountId: string): Promise<void> {

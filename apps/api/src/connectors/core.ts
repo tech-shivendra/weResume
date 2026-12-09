@@ -105,11 +105,16 @@ export class TokenManager {
     if (cred.expiresAt && new Date(cred.expiresAt).getTime() < Date.now()) {
       return null;
     }
-    return decryptSecret({
-      ciphertext: cred.ciphertext,
-      iv: cred.iv,
-      authTag: cred.authTag,
-    });
+    try {
+      return decryptSecret({
+        ciphertext: cred.ciphertext,
+        iv: cred.iv,
+        authTag: cred.authTag,
+      });
+    } catch {
+      // Do not delete encrypted credentials on transient key/cipher mismatch; require explicit recovery.
+      return null;
+    }
   }
 
   async revokeAndDelete(

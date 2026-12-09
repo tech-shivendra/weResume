@@ -50,12 +50,32 @@ router.post("/sync", async (req, res, next) => {
     await syncManager.updateLifecycleState(account, "syncing");
     try {
       const result = await discoverAndPersistGitHubRepositories(req.auth!.userId);
-      await syncManager.updateLifecycleState(account, "up_to_date", { markSynced: true, lastError: null });
+      const latestAccount = (await store.getConnectedAccount(req.auth!.userId, account.id)) ?? account;
+      await syncManager.updateLifecycleState(latestAccount, "up_to_date", { markSynced: true, lastError: null });
       await ingestUserCareerKnowledge(req.auth!.userId).catch(() => {});
       res.json(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "GitHub discovery failed.";
-      await syncManager.updateLifecycleState(account, "failed", { lastError: msg }).catch(() => {});
+      const isPermIssue =
+        err instanceof AppError &&
+        (err.code === "PROVIDER_AUTH_EXPIRED" ||
+          err.code === "PROVIDER_PERMISSION_DENIED" ||
+          err.code === "GITHUB_HANDLE_MISSING");
+      const latestAccount = (await store.getConnectedAccount(req.auth!.userId, account.id)) ?? account;
+      await store
+        .upsertConnectedAccount(req.auth!.userId, {
+          provider: latestAccount.provider,
+          externalUserId: latestAccount.externalUserId,
+          usernameOrUrl: latestAccount.usernameOrUrl,
+          authMode: latestAccount.authMode,
+          status: isPermIssue ? "needs_attention" : latestAccount.status,
+          syncState: isPermIssue ? "permission_required" : "failed",
+          scopes: latestAccount.scopes,
+          metadata: latestAccount.metadata,
+          lastSyncedAt: latestAccount.lastSyncedAt,
+          lastError: msg,
+        })
+        .catch(() => {});
       throw err;
     }
   } catch (err) {

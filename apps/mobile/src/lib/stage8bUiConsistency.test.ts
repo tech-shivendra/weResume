@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { resolveAiKnowledgeCardState } from "./agentContextState";
 import {
   formatCodingSnapshotDisplay,
+  formatConnectedAccountStatusLabel,
+  formatGitHubSnapshotDisplay,
   formatMetricTileValue,
   formatTimeAwareGreeting,
 } from "./dashboardDisplay";
@@ -51,6 +53,35 @@ describe("Stage 8B — Dashboard Accuracy, Layouts, Greeting & AI Agent Loading"
     expect(formatMetricTileValue(null)).toEqual({ text: "Unavailable", isUnavailable: true });
     expect(formatMetricTileValue("Unavailable")).toEqual({ text: "Unavailable", isUnavailable: true });
     expect(formatMetricTileValue(42)).toEqual({ text: "42", isUnavailable: false });
+
+    expect(
+      formatGitHubSnapshotDisplay({ githubRepositories: 18, githubRepositoriesFreshness: "stale" }),
+    ).toEqual({
+      displayValue: "18",
+      subtitle: "Cached repos · sync needed",
+      isStale: true,
+    });
+    expect(
+      formatGitHubSnapshotDisplay({ githubRepositories: 18, githubRepositoriesFreshness: "fresh" }),
+    ).toEqual({
+      displayValue: "18",
+      subtitle: "Repositories",
+      isStale: false,
+    });
+    expect(formatConnectedAccountStatusLabel({ status: "connected", syncState: "failed" })).toEqual({
+      label: "Sync failed",
+      needsAttention: true,
+    });
+    expect(
+      formatConnectedAccountStatusLabel({ status: "needs_attention", syncState: "permission_required" }),
+    ).toEqual({
+      label: "Re-auth needed",
+      needsAttention: true,
+    });
+    expect(formatConnectedAccountStatusLabel({ status: "connected", syncState: "up_to_date" })).toEqual({
+      label: "Connected",
+      needsAttention: false,
+    });
   });
 
   it("prevents AI Agent zero-data loading flash and distinguishes loading, error, cached, genuine zero, and populated states", () => {
