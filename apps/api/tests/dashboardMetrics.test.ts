@@ -74,4 +74,76 @@ describe("Stage 8B — Dashboard & Career Readiness Metric Consistency", () => {
     );
     expect(activityDimVerified?.explanation).toContain("175 verified coding problem(s)");
   });
+
+  it("uses persisted github_repositories as authoritative Dashboard repository count separate from coding problems and projects", async () => {
+    const user = await store.createOrGetLocalUser("fixture-repos@example.com", "Repo Candidate");
+    await store.ensureUserScaffold(user.id, user.email, "Repo Candidate");
+
+    await store.upsertConnectedAccount(user.id, {
+      provider: "github",
+      usernameOrUrl: "repo-dev",
+      authMode: "oauth",
+      status: "connected",
+      syncState: "up_to_date",
+      lastSyncedAt: new Date().toISOString(),
+    });
+    // Older coding_stats holds a lower public count while 5 non-fork public+private repos are persisted
+    await store.upsertCodingStat(user.id, {
+      provider: "github",
+      handle: "repo-dev",
+      metrics: { publicRepos: 3, nonForkRepos: 5, followers: 2, totalStars: 1 },
+      sourceUrl: "https://github.com/repo-dev",
+    });
+
+    for (let i = 1; i <= 5; i += 1) {
+      await store.upsertGitHubRepository(user.id, {
+        externalId: `github:repo:${i}`,
+        fullName: `repo-dev/project-${i}`,
+        name: `project-${i}`,
+        description: `Repo ${i}`,
+        htmlUrl: `https://github.com/repo-dev/project-${i}`,
+        homepage: null,
+        visibility: i <= 4 ? "public" : "private",
+        primaryLanguage: "TypeScript",
+        topics: ["vitest"],
+        stars: 0,
+        forks: 0,
+        userRole: "owner",
+        commitCount: 0,
+        prCount: 0,
+        repoCreatedAt: null,
+        repoUpdatedAt: null,
+        lastAnalyzedAt: null,
+        includedInProfile: true,
+        includedInResume: true,
+        analysisReport: null,
+        fileTreeSummary: [],
+        evidenceUrls: [],
+        userApproved: true,
+      });
+    }
+    // Only 2 explicit career projects saved separately
+    for (let j = 1; j <= 2; j += 1) {
+      await store.createProject(user.id, {
+        title: `Selected Project ${j}`,
+        description: "Selected career project",
+        techStack: ["TypeScript"],
+        repoUrl: `https://github.com/repo-dev/project-${j}`,
+        liveUrl: null,
+        stars: 0,
+        externalId: `github:repo:${j}`,
+        provenance: "provider",
+        userApproved: true,
+      });
+    }
+
+    const dash = await getDashboardData(user.id);
+    expect(dash.snapshot.githubRepositories).toBe(5);
+    expect(dash.snapshot.githubRepositoriesSource).toBe("synced_repositories");
+    expect(dash.snapshot.githubRepositoriesFreshness).toBe("fresh");
+    expect(dash.snapshot.githubRepositoriesPersistedCount).toBe(5);
+    expect(dash.snapshot.projectsCount).toBe(2);
+    expect(dash.snapshot.codingProblemsSolved).toBeNull();
+    expect(dash.snapshot.codingProblemsAvailable).toBe(false);
+  });
 });

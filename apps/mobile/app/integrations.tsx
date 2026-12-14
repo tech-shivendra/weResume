@@ -9,6 +9,7 @@ import { IntegrationsHubIllustration } from "../src/components/IntegrationsHubIl
 import { PlatformMark, PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
 import { NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
 import { NovaScreen } from "../src/components/NovaScreen";
+import { invalidateGitHubDashboardQueries } from "../src/lib/dashboardCacheSync";
 import { runGuardedUiAction } from "../src/lib/uiError";
 import { ApiError, novaApi } from "../src/services/apiClient";
 import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
@@ -47,12 +48,7 @@ export default function IntegrationsScreen() {
       fallbackMessage: "Could not sync connected profiles right now.",
       action: async () => {
         const res = await novaApi.syncAllAccounts();
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["integrations"] }),
-          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-          queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-          queryClient.invalidateQueries({ queryKey: ["resumes"] }),
-        ]);
+        await invalidateGitHubDashboardQueries(queryClient);
         return res;
       },
       onSuccess: (res) => {
@@ -112,13 +108,7 @@ export default function IntegrationsScreen() {
         await WebBrowser.openAuthSessionAsync(res.authorizationUrl, returnUrl);
       }
 
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
-        queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
-      ]);
+      await invalidateGitHubDashboardQueries(queryClient);
       setSelected(null);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Connection failed. Check your input and try again.");

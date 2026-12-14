@@ -1,11 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
+import {
+  invalidateGitHubDashboardQueries,
+  refreshDashboardIfInvalidated,
+} from "../../src/lib/dashboardCacheSync";
 import {
   formatCodingSnapshotDisplay,
   formatConnectedAccountStatusLabel,
@@ -33,6 +37,12 @@ export default function HomeDashboardScreen() {
     queryFn: novaApi.getDashboard,
   });
 
+  useFocusEffect(
+    useCallback(() => {
+      refreshDashboardIfInvalidated(queryClient, refetch);
+    }, [queryClient, refetch]),
+  );
+
   useEffect(() => {
     if (autoSyncedRef.current) return;
     autoSyncedRef.current = true;
@@ -40,12 +50,7 @@ export default function HomeDashboardScreen() {
       .syncAllAccounts(10)
       .then((res) => {
         if (res.syncedProviders.length > 0) {
-          void Promise.all([
-            queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-            queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-            queryClient.invalidateQueries({ queryKey: ["resumes"] }),
-            queryClient.invalidateQueries({ queryKey: ["insights"] }),
-          ]);
+          void invalidateGitHubDashboardQueries(queryClient);
         }
       })
       .catch(() => {});
@@ -55,8 +60,7 @@ export default function HomeDashboardScreen() {
     await novaApi.syncAllAccounts().catch(() => {});
     await Promise.all([
       refetch(),
-      queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-      queryClient.invalidateQueries({ queryKey: ["resumes"] }),
+      invalidateGitHubDashboardQueries(queryClient),
     ]);
   }
 

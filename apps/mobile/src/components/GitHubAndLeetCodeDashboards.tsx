@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { invalidateGitHubDashboardQueries } from "../lib/dashboardCacheSync";
 import { runGuardedUiAction } from "../lib/uiError";
 import { formatMetricTileValue } from "../lib/dashboardDisplay";
 import { ApiError, novaApi } from "../services/apiClient";
@@ -16,6 +17,7 @@ export function GitHubAndLeetCodeDashboards() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [expandedRepoId, setExpandedRepoId] = useState<string | null>(null);
   const toggleLockRef = useRef(false);
+  const syncLockRef = useRef(false);
 
   const ghQuery = useQuery({
     queryKey: ["github-repositories"],
@@ -32,18 +34,17 @@ export function GitHubAndLeetCodeDashboards() {
   const leetCodeStat = codingStats.find((s) => s.provider === "leetcode");
 
   async function handleSyncRepos() {
+    if (syncLockRef.current) return;
+    syncLockRef.current = true;
     setErrorMsg(null);
     setSyncingRepos(true);
     try {
       await novaApi.syncGitHubRepositories();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
-        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
-      ]);
+      await invalidateGitHubDashboardQueries(queryClient);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not sync GitHub repositories.");
     } finally {
+      syncLockRef.current = false;
       setSyncingRepos(false);
     }
   }
@@ -54,12 +55,7 @@ export function GitHubAndLeetCodeDashboards() {
     try {
       await novaApi.analyzeGitHubRepository(repoId);
       setExpandedRepoId(repoId);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
-        queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
-        queryClient.invalidateQueries({ queryKey: ["resumes"] }),
-      ]);
+      await invalidateGitHubDashboardQueries(queryClient);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Repository analysis failed.");
     } finally {
@@ -80,11 +76,7 @@ export function GitHubAndLeetCodeDashboards() {
       fallbackMessage: "Could not update repository selection. Please try again.",
       action: async () => {
         await novaApi.updateGitHubRepositorySelection(repoId, { [field]: nextVal });
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["github-repositories"] }),
-          queryClient.invalidateQueries({ queryKey: ["ai-context"] }),
-          queryClient.invalidateQueries({ queryKey: ["resumes"] }),
-        ]);
+        await invalidateGitHubDashboardQueries(queryClient);
       },
     });
   }
