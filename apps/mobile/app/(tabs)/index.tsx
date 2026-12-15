@@ -1,14 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons";
 import { NovaCard, NovaEyebrow } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
 import {
-  hasStaleLiveConnectedAccount,
-  invalidateGitHubDashboardQueries,
   mergeDashboardWithFallbackGuard,
   refreshDashboardIfInvalidated,
   refreshHomeDashboardSafely,
@@ -34,7 +32,6 @@ export default function HomeDashboardScreen() {
   const [rubricOpen, setRubricOpen] = useState(false);
   const [serverModalOpen, setServerModalOpen] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
-  const autoSyncedRef = useRef(false);
   const refreshLockRef = useRef<Promise<unknown> | null>(null);
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
@@ -51,23 +48,6 @@ export default function HomeDashboardScreen() {
       refreshDashboardIfInvalidated(queryClient, refetch);
     }, [queryClient, refetch]),
   );
-
-  useEffect(() => {
-    if (autoSyncedRef.current || isLoading || !data) return;
-    if (!hasStaleLiveConnectedAccount(data.connectedAccounts, 10)) {
-      autoSyncedRef.current = true;
-      return;
-    }
-    autoSyncedRef.current = true;
-    void novaApi
-      .syncAllAccounts(10)
-      .then((res) => {
-        if (res.syncedProviders.length > 0) {
-          void invalidateGitHubDashboardQueries(queryClient);
-        }
-      })
-      .catch(() => {});
-  }, [data, isLoading, queryClient]);
 
   function handleRefreshDashboard() {
     return refreshHomeDashboardSafely({

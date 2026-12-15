@@ -67,9 +67,8 @@ describe("Stage 8C-1 Phase E — Dashboard Cache Consistency", () => {
     expect(homeSrc).toContain("refreshDashboardIfInvalidated(queryClient, refetch)");
     expect(homeSrc).toContain("refreshHomeDashboardSafely(");
 
-    // Pull-to-refresh on Home must NOT execute syncAllAccounts()
-    const refreshFnMatch = homeSrc.match(/function handleRefreshDashboard[\s\S]*?\n  \}/);
-    expect(refreshFnMatch?.[0] ?? "").not.toContain("syncAllAccounts");
+    // Home screen (startup + pull-to-refresh) must NOT execute syncAllAccounts() anywhere
+    expect(homeSrc).not.toContain("syncAllAccounts");
   });
 
   it("prevents incomplete or stale fallback responses from overwriting valid cached dashboard metrics", () => {
@@ -169,6 +168,18 @@ describe("Stage 8C-1 Phase E — Dashboard Cache Consistency", () => {
         nowMs,
       ),
     ).toBe(true);
+    // Stale LinkedIn, needs_attention GitHub, and failed accounts are never eligible
+    expect(
+      hasStaleLiveConnectedAccount(
+        [
+          { provider: "linkedin", status: "connected", lastSyncedAt: "2026-12-07T20:21:24Z" },
+          { provider: "github", status: "needs_attention", syncState: "permission_required", lastSyncedAt: "2026-12-14T16:45:08Z" },
+          { provider: "codeforces", status: "connected", syncState: "failed", lastSyncedAt: "2026-12-01T00:00:00Z" },
+        ],
+        10,
+        nowMs,
+      ),
+    ).toBe(false);
 
     expect(
       formatGitHubSnapshotDisplay({

@@ -162,7 +162,7 @@ export function refreshHomeDashboardSafely(opts: {
   return promise;
 }
 
-const LIVE_SYNC_PROVIDERS = new Set(["github", "codeforces", "linkedin"]);
+const LIVE_SYNC_PROVIDERS = new Set(["github", "codeforces"]);
 
 export function hasStaleLiveConnectedAccount(
   accounts: ReadonlyArray<Record<string, any>> | undefined | null,
@@ -176,6 +176,9 @@ export function hasStaleLiveConnectedAccount(
   return accounts.some((acc) => {
     const provider = String(acc?.provider ?? "").toLowerCase();
     if (!LIVE_SYNC_PROVIDERS.has(provider) || acc?.status !== "connected") {
+      return false;
+    }
+    if (acc?.syncState === "permission_required" || acc?.syncState === "failed") {
       return false;
     }
     if (!acc?.lastSyncedAt) {
