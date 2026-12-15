@@ -17,6 +17,52 @@ let bullQueue: Queue | null = null;
 let bullWorker: Worker | null = null;
 let dbPollerTimer: NodeJS.Timeout | null = null;
 
+export type SyncFailureClassification = "rate_limited" | "auth_required" | "transient";
+
+const EXPLICIT_AUTH_OR_PREREQ_ERROR_CODES = new Set<string>([
+  "PROVIDER_AUTH_EXPIRED",
+  "PROVIDER_PERMISSION_DENIED",
+  "GITHUB_HANDLE_MISSING",
+  "GITHUB_NOT_CONNECTED",
+]);
+
+const LIVE_SYNC_PROVIDERS = new Set<PlatformProvider>(["github", "codeforces"]);
+
+/**
+ * Classifies synchronization failures strictly from explicit error types and error codes
+ * rather than arbitrary error message text.
+ */
+export function classifySyncFailure(err: unknown): {
+  kind: SyncFailureClassification;
+  code: string | null;
+  retryAfterSeconds: number | null;
+} {
+  if (
+    err instanceof GitHubRateLimitError ||
+    (err instanceof AppError && err.code === "GITHUB_RATE_LIMITED")
+  ) {
+    return {
+      kind: "rate_limited",
+      code: err instanceof AppError && err.code ? err.code : "GITHUB_RATE_LIMITED",
+      retryAfterSeconds: err instanceof GitHubRateLimitError ? err.retryAfterSeconds : 60,
+    };
+  }
+
+  if (err instanceof AppError && err.code && EXPLICIT_AUTH_OR_PREREQ_ERROR_CODES.has(err.code)) {
+    return {
+      kind: "auth_required",
+      code: err.code,
+      retryAfterSeconds: null,
+    };
+  }
+
+  return {
+    kind: "transient",
+    code: err instanceof AppError && err.code ? err.code : null,
+    retryAfterSeconds: null,
+  };
+}
+
 async function applyNormalizedSync(userId: string, provider: PlatformProvider, job: SyncJobRecord): Promise<number> {
   const store = getStore();
   const account = await store.getConnectedAccount(userId, job.connectedAccountId);
@@ -234,21 +280,14 @@ export async function executeSyncJob(job: SyncJobRecord): Promise<SyncJobRecord>
   } catch (err) {
     const message = err instanceof Error ? err.message : "Sync failed";
     const maxAttempts = 3;
-    const isRateLimited =
-      err instanceof GitHubRateLimitError || (err instanceof AppError && err.code === "GITHUB_RATE_LIMITED");
-    const isMissingPrereqOrAuth =
-      !isRateLimited &&
-      ((err instanceof AppError &&
-        (err.code === "PROVIDER_AUTH_EXPIRED" ||
-          err.code === "PROVIDER_PERMISSION_DENIED" ||
-          err.code === "GITHUB_HANDLE_MISSING" ||
-          err.code === "GITHUB_NOT_CONNECTED")) ||
-        (message.toLowerCase().includes("reconnect") && !message.toLowerCase().includes("rate limit")) ||
-        message.toLowerCase().includes("expired"));
+    const classification = classifySyncFailure(err);
+    const isMissingPrereqOrAuth = classification.kind === "auth_required";
 
     if (!isMissingPrereqOrAuth && attempt < maxAttempts) {
       const retryAfterMs =
-        err instanceof GitHubRateLimitError ? Math.max(0, err.retryAfterSeconds * 1000) : 0;
+        classification.kind === "rate_limited" && classification.retryAfterSeconds
+          ? Math.max(0, classification.retryAfterSeconds * 1000)
+          : 0;
       const backoffMs = Math.max(Math.pow(2, attempt) * 1500, retryAfterMs);
       await store.updateSyncJob(job.id, {
         status: "queued",
@@ -326,8 +365,11 @@ export async function syncAllConnectedAccounts(
   const skippedProviders: string[] = [];
 
   for (const acc of accounts) {
-    const canSyncLive = acc.provider === "github" || acc.provider === "codeforces";
-    if (!canSyncLive || acc.status === "disconnected") {
+    if (
+      !LIVE_SYNC_PROVIDERS.has(acc.provider) ||
+      acc.status === "disconnected" ||
+      acc.status === "pending"
+    ) {
       continue;
     }
     if (acc.status === "needs_attention" || acc.syncState === "permission_required") {
