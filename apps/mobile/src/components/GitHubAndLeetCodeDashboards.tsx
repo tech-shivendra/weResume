@@ -3,7 +3,7 @@ import { useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { invalidateGitHubDashboardQueries } from "../lib/dashboardCacheSync";
-import { formatMetricTileValue } from "../lib/dashboardDisplay";
+import { formatLeetCodeAnalyticsDisplay, formatMetricTileValue } from "../lib/dashboardDisplay";
 import { resolveGitHubIntelligenceAccessState } from "../lib/githubIntelligenceState";
 import { runGuardedUiAction } from "../lib/uiError";
 import { ApiError, novaApi } from "../services/apiClient";
@@ -99,6 +99,13 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
   const repos = gh?.repositories ?? [];
   const visibleRepos = showAllRepos ? repos : repos.slice(0, 8);
   const lcMetrics = (leetCodeStat?.metrics as Record<string, any>) ?? null;
+  const lcDisplay = lcMetrics
+    ? formatLeetCodeAnalyticsDisplay({
+        provider: leetCodeStat?.provider ?? "leetcode",
+        metrics: lcMetrics,
+        verificationStatus: leetCodeStat?.verificationStatus ?? null,
+      })
+    : null;
 
   return (
     <View style={styles.container}>
@@ -322,16 +329,16 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
         </NovaCard>
       ) : null}
 
-      {lcMetrics ? (
+      {lcDisplay ? (
         <NovaCard>
           <NovaEyebrow>LEETCODE PERFORMANCE ANALYTICS</NovaEyebrow>
           <Text style={styles.sectionTitle}>{leetCodeStat?.handle}</Text>
           <View style={styles.metricsRow}>
             {[
-              { label: "Total Solved", raw: lcMetrics.solvedProblems },
-              { label: "Easy", raw: lcMetrics.easySolved },
-              { label: "Medium", raw: lcMetrics.mediumSolved },
-              { label: "Hard", raw: lcMetrics.hardSolved },
+              { label: "Total Solved", raw: lcDisplay.totalSolved },
+              { label: "Easy", raw: lcDisplay.easySolved },
+              { label: "Medium", raw: lcDisplay.mediumSolved },
+              { label: "Hard", raw: lcDisplay.hardSolved },
             ].map((item) => {
               const formatted = formatMetricTileValue(item.raw);
               return (
@@ -348,8 +355,7 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
             })}
           </View>
           <Text style={styles.techSummary}>
-            Contest rating: {typeof lcMetrics.rating === "number" ? lcMetrics.rating : "Unavailable"} · Ranking:{" "}
-            {typeof lcMetrics.ranking === "number" ? `#${lcMetrics.ranking}` : "Unavailable"}
+            Contest rating: {lcDisplay.ratingText} · Ranking: {lcDisplay.rankingText}
           </Text>
         </NovaCard>
       ) : null}

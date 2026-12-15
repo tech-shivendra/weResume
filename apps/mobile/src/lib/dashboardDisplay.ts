@@ -1,3 +1,5 @@
+import { extractVerifiedCodingSolvedCount, type CodingStatMetricSource } from "@nova/shared";
+
 export function formatTimeAwareGreeting(firstName?: string | null, now = new Date()): string {
   const hour = now.getHours();
   let salutation = "Good evening";
@@ -107,4 +109,61 @@ export function formatConnectedAccountStatusLabel(account: {
     return { label: "Pending", needsAttention: false };
   }
   return { label: "Connected", needsAttention: false };
+}
+
+export interface LeetCodeAnalyticsDisplay {
+  totalSolved: number | null;
+  easySolved: number | null;
+  mediumSolved: number | null;
+  hardSolved: number | null;
+  ratingText: string;
+  rankingText: string;
+}
+
+function toVerifiedNonNegativeInt(value: unknown, minValue = 0): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < minValue) {
+    return null;
+  }
+  return Math.floor(value);
+}
+
+/**
+ * Formats LeetCode analytics using the shared verified solved-count contract without
+ * inventing missing difficulty splits, contest ratings, or rankings.
+ */
+export function formatLeetCodeAnalyticsDisplay(
+  stat?: CodingStatMetricSource | null,
+): LeetCodeAnalyticsDisplay {
+  const metrics = (stat?.metrics ?? null) as Record<string, unknown> | null;
+  const isVerifiedRecord =
+    Boolean(stat) &&
+    Boolean(metrics) &&
+    stat?.verificationStatus !== "unavailable" &&
+    stat?.verificationStatus !== "needs_review" &&
+    metrics?.verified !== false &&
+    metrics?.sourceMethod !== "unverified";
+
+  const totalSolved =
+    stat && isVerifiedRecord
+      ? extractVerifiedCodingSolvedCount({
+          provider: stat.provider || "leetcode",
+          metrics,
+          verificationStatus: stat.verificationStatus,
+        })
+      : null;
+
+  const easySolved = isVerifiedRecord ? toVerifiedNonNegativeInt(metrics?.easySolved, 0) : null;
+  const mediumSolved = isVerifiedRecord ? toVerifiedNonNegativeInt(metrics?.mediumSolved, 0) : null;
+  const hardSolved = isVerifiedRecord ? toVerifiedNonNegativeInt(metrics?.hardSolved, 0) : null;
+  const rating = isVerifiedRecord ? toVerifiedNonNegativeInt(metrics?.rating, 0) : null;
+  const ranking = isVerifiedRecord ? toVerifiedNonNegativeInt(metrics?.ranking, 1) : null;
+
+  return {
+    totalSolved,
+    easySolved,
+    mediumSolved,
+    hardSolved,
+    ratingText: rating !== null ? String(rating) : "Unavailable",
+    rankingText: ranking !== null ? `#${ranking}` : "Unavailable",
+  };
 }
