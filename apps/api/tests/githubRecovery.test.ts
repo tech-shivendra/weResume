@@ -1,4 +1,6 @@
+import request from "supertest";
 import { describe, expect, it, afterEach, beforeEach, vi } from "vitest";
+import { createApp } from "../src/app.js";
 import { GitHubConnector } from "../src/connectors/github.js";
 import { getStore, setStoreForTesting } from "../src/db/index.js";
 import { SqliteNovaStore } from "../src/db/sqliteStore.js";
@@ -457,6 +459,29 @@ describe("Stage 8C-1: GitHub Integration Recovery & Regression Tests", () => {
       // User B cannot see or mutate User A's repository
       expect(await store.listGitHubRepositories(userB.id)).toEqual([]);
       expect(await store.getGitHubRepository(userB.id, existingRepo.id)).toBeNull();
+
+      // Even when User A's GitHub OAuth transitions to needs_attention, persisted repos & reports remain accessible to User A only
+      await store.upsertConnectedAccount(userA.id, {
+        provider: "github",
+        externalUserId: "501",
+        usernameOrUrl: "owner-a",
+        authMode: "oauth",
+        status: "needs_attention",
+        syncState: "permission_required",
+        lastError: "GitHub authentication expired or revoked.",
+      });
+      const userAAcc = await store.getConnectedAccountByProvider(userA.id, "github");
+      expect(userAAcc?.status).toBe("needs_attention");
+      const preservedForUserA = await store.listGitHubRepositories(userA.id);
+      expect(preservedForUserA).toHaveLength(1);
+      expect(preservedForUserA[0]?.analysisReport?.projectName).toBe("existing-app");
+      expect(await store.listGitHubRepositories(userB.id)).toEqual([]);
+
+      // Unauthenticated HTTP GET /api/v1/github/repositories is rejected with 401
+      const app = createApp();
+      const unauthRes = await request(app).get("/api/v1/github/repositories");
+      expect(unauthRes.status).toBe(401);
+      expect(unauthRes.body.repositories).toBeUndefined();
     });
   });
 

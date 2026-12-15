@@ -1318,27 +1318,45 @@ export async function handleSupabaseCloudFallback<T>(
   }
 
   if (pathname === "/github/repositories" && method === "GET") {
-    const [{ data: repos }, { data: acc }] = await Promise.all([
+    const [{ data: repos, error: reposErr }, { data: acc }] = await Promise.all([
       client.from("github_repositories").select("*").eq("user_id", userId).order("stars", { ascending: false }),
       client.from("connected_accounts").select("*").eq("user_id", userId).eq("provider", "github").maybeSingle(),
     ]);
-    const mapped = (repos ?? []).map((r: Record<string, any>) => ({
-      id: r.id,
-      externalId: r.external_id,
-      fullName: r.full_name,
-      name: r.name,
-      description: r.description,
-      htmlUrl: r.html_url,
-      homepage: r.homepage,
-      visibility: r.visibility,
-      primaryLanguage: r.primary_language,
-      topics: r.topics ?? [],
-      stars: r.stars ?? 0,
-      userRole: r.user_role ?? "owner",
-      includedInProfile: r.included_in_profile ?? true,
-      includedInResume: r.included_in_resume ?? false,
-      analysisReport: r.analysis_report ?? null,
-    }));
+    if (reposErr) throw mapSupabaseError(reposErr, "Could not load persisted GitHub repositories.");
+    const techCounts = new Map<string, number>();
+    const mapped = (repos ?? []).map((r: Record<string, any>) => {
+      const report = (r.analysis_report ?? null) as Record<string, any> | null;
+      const reportTechs = Array.isArray(report?.technologies) ? report.technologies : (r.topics ?? []);
+      for (const t of reportTechs) {
+        if (typeof t === "string" && t.trim()) {
+          techCounts.set(t, (techCounts.get(t) ?? 0) + 1);
+        }
+      }
+      return {
+        id: r.id,
+        externalId: r.external_id,
+        fullName: r.full_name,
+        name: r.name,
+        description: r.description,
+        htmlUrl: r.html_url,
+        homepage: r.homepage,
+        visibility: r.visibility,
+        primaryLanguage: r.primary_language,
+        topics: r.topics ?? [],
+        stars: r.stars ?? 0,
+        userRole: r.user_role ?? "owner",
+        includedInProfile: r.included_in_profile ?? true,
+        includedInResume: r.included_in_resume ?? false,
+        analysisReport: report,
+        fileTreeSummary: r.file_tree_summary ?? [],
+        lastAnalyzedAt: r.last_analyzed_at ?? null,
+        repoUpdatedAt: r.repo_updated_at ?? null,
+      };
+    });
+    const technologiesDiscovered = Array.from(techCounts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 20);
     return {
       connected: Boolean(acc && acc.status === "connected"),
       account: acc ? mapAccount(acc) : null,
@@ -1347,7 +1365,7 @@ export async function handleSupabaseCloudFallback<T>(
         publicRepositories: mapped.filter((r: Record<string, any>) => r.visibility === "public").length,
         privateRepositories: mapped.filter((r: Record<string, any>) => r.visibility === "private").length,
         projectsAnalyzed: mapped.filter((r: Record<string, any>) => Boolean(r.analysisReport)).length,
-        technologiesDiscovered: [],
+        technologiesDiscovered,
       },
       repositories: mapped,
     } as T;

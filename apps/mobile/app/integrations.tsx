@@ -203,7 +203,14 @@ export default function IntegrationsScreen() {
         </View>
       )}
 
-      <GitHubAndLeetCodeDashboards />
+      <GitHubAndLeetCodeDashboards
+        onReconnectGitHub={() => {
+          const githubItem = integrations.find((item) => item.provider === "github");
+          if (githubItem) {
+            openConnectModal(githubItem);
+          }
+        }}
+      />
 
       {comingSoon.length > 0 ? (
         <>

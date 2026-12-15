@@ -378,6 +378,81 @@ describe("Standalone Supabase Cloud Backend Execution", () => {
     await expect(handleSupabaseCloudFallback("/dashboard")).rejects.toBeInstanceOf(CloudBackendError);
   });
 
+  it("serves user-scoped cached 45 GitHub repositories (public & private) when GitHub OAuth needs re-auth", async () => {
+    const ops: Array<{ table: string; filters: Record<string, any> }> = [];
+    const client = {
+      from: makeChainBuilder((op) => {
+        ops.push({ table: op.table, filters: op.filters });
+        if (op.table === "github_repositories") {
+          const rows = Array.from({ length: 45 }, (_, idx) => ({
+            id: `repo-${idx + 1}`,
+            user_id: op.filters.user_id,
+            external_id: `github:repo:${idx + 1}`,
+            full_name: `tech-shivendra/repo-${idx + 1}`,
+            name: `repo-${idx + 1}`,
+            description: `Repo ${idx + 1}`,
+            html_url: `https://github.com/tech-shivendra/repo-${idx + 1}`,
+            visibility: idx < 39 ? "public" : "private",
+            primary_language: "TypeScript",
+            topics: ["react"],
+            stars: 2,
+            user_role: "owner",
+            included_in_profile: true,
+            included_in_resume: idx === 0,
+            analysis_report: idx === 0 ? { technologies: ["TypeScript"], complexityAssessment: "Modular" } : null,
+            file_tree_summary: idx === 0 ? ["src/index.ts"] : [],
+          }));
+          return { data: op.filters.user_id === "user-1" ? rows : [], error: null };
+        }
+        if (op.table === "connected_accounts") {
+          return {
+            data:
+              op.filters.user_id === "user-1"
+                ? {
+                    id: "acc-gh",
+                    user_id: "user-1",
+                    provider: "github",
+                    status: "needs_attention",
+                    sync_state: "permission_required",
+                    last_error: "GitHub authentication expired or revoked.",
+                  }
+                : null,
+            error: null,
+          };
+        }
+        return { data: [], error: null };
+      }),
+    };
+    mockResolveContext.mockResolvedValue({ client, userId: "user-1", email: "user@test.dev" });
+
+    const res = await handleSupabaseCloudFallback<{
+      connected: boolean;
+      account: Record<string, any> | null;
+      dashboard: Record<string, any>;
+      repositories: Array<Record<string, any>>;
+    }>("/github/repositories");
+
+    expect(res.connected).toBe(false);
+    expect(res.account?.status).toBe("needs_attention");
+    expect(res.account?.syncState).toBe("permission_required");
+    expect(res.dashboard.totalRepositories).toBe(45);
+    expect(res.dashboard.publicRepositories).toBe(39);
+    expect(res.dashboard.privateRepositories).toBe(6);
+    expect(res.dashboard.projectsAnalyzed).toBe(1);
+    expect(res.repositories).toHaveLength(45);
+    expect(res.repositories[0]?.fileTreeSummary).toEqual(["src/index.ts"]);
+    expect(ops.every((o) => o.filters.user_id === "user-1")).toBe(true);
+
+    // Other authenticated user sees zero of User 1's cached private repositories
+    mockResolveContext.mockResolvedValue({ client, userId: "user-other", email: "other@test.dev" });
+    const otherRes = await handleSupabaseCloudFallback<{
+      dashboard: Record<string, any>;
+      repositories: Array<Record<string, any>>;
+    }>("/github/repositories");
+    expect(otherRes.repositories).toEqual([]);
+    expect(otherRes.dashboard.totalRepositories).toBe(0);
+  });
+
   it("contains zero references to server-side secrets in mobile source files", () => {
     const mobileSrcRoot = path.resolve(process.cwd(), "src");
     const forbidden = [
