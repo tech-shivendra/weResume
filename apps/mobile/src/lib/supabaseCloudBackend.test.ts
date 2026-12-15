@@ -248,6 +248,136 @@ describe("Standalone Supabase Cloud Backend Execution", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it("uses persisted github_repositories and verified coding_stats in GET /dashboard fallback scoped by userId", async () => {
+    const userScopedFilters: Array<{ table: string; userId?: unknown }> = [];
+    const persistedRepos = Array.from({ length: 45 }, (_, idx) => ({
+      id: `repo-${idx + 1}`,
+      visibility: idx < 39 ? "public" : "private",
+      user_approved: false,
+      included_in_profile: true,
+      stars: 1,
+    }));
+
+    const client = {
+      from: makeChainBuilder((op) => {
+        if (op.action === "select") {
+          userScopedFilters.push({ table: op.table, userId: op.filters.user_id });
+        }
+        if (op.table === "profiles") {
+          return { data: { id: "user-1", full_name: "Shivendra Singh", onboarding_step: 6 }, error: null };
+        }
+        if (op.table === "user_preferences") {
+          return {
+            data: { user_id: "user-1", target_role: "Software Engineer", experience_level: "fresher", country: "India" },
+            error: null,
+          };
+        }
+        if (op.table === "github_repositories") {
+          return { data: persistedRepos, error: null };
+        }
+        if (op.table === "coding_stats") {
+          return {
+            data: [
+              { id: "cs-gh", provider: "github", handle: "tech-shivendra", metrics: { publicRepos: 34 }, fetched_at: "2026-12-10T00:00:00Z" },
+              { id: "cs-lc", provider: "leetcode", handle: "shivendra", metrics: { solvedCount: 41, verified: true }, fetched_at: "2026-12-12T00:00:00Z" },
+            ],
+            error: null,
+          };
+        }
+        if (op.table === "connected_accounts") {
+          return {
+            data: [
+              {
+                id: "acc-gh",
+                user_id: "user-1",
+                provider: "github",
+                status: "connected",
+                sync_state: "up_to_date",
+                last_synced_at: "2026-12-15T08:00:00Z",
+              },
+              {
+                id: "acc-lc",
+                user_id: "user-1",
+                provider: "leetcode",
+                status: "connected",
+                sync_state: "up_to_date",
+                last_synced_at: "2026-12-12T00:00:00Z",
+              },
+            ],
+            error: null,
+          };
+        }
+        if (op.table === "projects") {
+          return {
+            data: Array.from({ length: 12 }, (_, i) => ({ id: `p-${i}`, title: `Proj ${i}`, provenance: "provider" })),
+            error: null,
+          };
+        }
+        if (op.table === "career_profiles") {
+          return { data: { id: "cp-1", user_id: "user-1", summary: "Summary" }, error: null };
+        }
+        return { data: [], error: null };
+      }),
+    };
+    mockResolveContext.mockResolvedValue({ client, userId: "user-1", email: "user@test.dev" });
+
+    const dashboard = await handleSupabaseCloudFallback<{
+      snapshot: Record<string, any>;
+      readiness: Record<string, any>;
+      _dataSource: string;
+    }>("/dashboard");
+
+    expect(dashboard._dataSource).toBe("supabase_fallback");
+    expect(dashboard.snapshot).toMatchObject({
+      githubRepositories: 45,
+      githubRepositoriesAvailable: true,
+      githubRepositoriesSource: "synced_repositories",
+      githubRepositoriesFreshness: "fresh",
+      githubRepositoriesPersistedCount: 45,
+      codingProblemsLabel: "LEETCODE",
+      codingProblemsSolved: 41,
+      codingProblemsAvailable: true,
+      codingProblemsVerifiedPlatforms: 1,
+      projectsCount: 12,
+    });
+    expect(userScopedFilters.find((f) => f.table === "github_repositories")?.userId).toBe("user-1");
+    expect(userScopedFilters.find((f) => f.table === "coding_stats")?.userId).toBe("user-1");
+    expect(userScopedFilters.find((f) => f.table === "projects")?.userId).toBe("user-1");
+  });
+
+  it("represents missing metrics honestly as unavailable and rejects partial fallback failures", async () => {
+    const emptyClient = {
+      from: makeChainBuilder((op) => {
+        if (op.table === "profiles") return { data: { id: "user-2", full_name: "New User" }, error: null };
+        if (op.table === "user_preferences" || op.table === "career_profiles") return { data: null, error: null };
+        return { data: [], error: null };
+      }),
+    };
+    mockResolveContext.mockResolvedValue({ client: emptyClient, userId: "user-2", email: "new@test.dev" });
+
+    const emptyDashboard = await handleSupabaseCloudFallback<{ snapshot: Record<string, any> }>("/dashboard");
+    expect(emptyDashboard.snapshot.githubRepositories).toBeNull();
+    expect(emptyDashboard.snapshot.githubRepositoriesAvailable).toBe(false);
+    expect(emptyDashboard.snapshot.githubRepositoriesFreshness).toBe("unavailable");
+    expect(emptyDashboard.snapshot.codingProblemsSolved).toBeNull();
+    expect(emptyDashboard.snapshot.codingProblemsAvailable).toBe(false);
+
+    const failingClient = {
+      from: makeChainBuilder((op) => {
+        if (op.table === "github_repositories") {
+          return { data: null, error: { message: "network timeout", status: 503 } };
+        }
+        if (op.table === "profiles" || op.table === "user_preferences" || op.table === "career_profiles") {
+          return { data: null, error: null };
+        }
+        return { data: [], error: null };
+      }),
+    };
+    mockResolveContext.mockResolvedValue({ client: failingClient, userId: "user-2", email: "new@test.dev" });
+
+    await expect(handleSupabaseCloudFallback("/dashboard")).rejects.toBeInstanceOf(CloudBackendError);
+  });
+
   it("contains zero references to server-side secrets in mobile source files", () => {
     const mobileSrcRoot = path.resolve(process.cwd(), "src");
     const forbidden = [

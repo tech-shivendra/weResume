@@ -127,3 +127,140 @@ export function summarizeCodingProblemMetrics(
     perPlatform,
   };
 }
+
+export type GitHubRepositoriesSource =
+  | "synced_repositories"
+  | "cached_coding_stats"
+  | "approved_projects"
+  | "none";
+
+export type GitHubRepositoriesFreshness = "fresh" | "stale" | "unavailable";
+
+export interface DashboardSnapshotSummaryInput {
+  codingStats: ReadonlyArray<
+    CodingStatMetricSource & {
+      fetchedAt?: string | null;
+    }
+  >;
+  /**
+   * Authoritative count of persisted non-fork rows in github_repositories.
+   * Pass null when the persisted repository store could not be queried.
+   */
+  persistedGithubRepoCount: number | null;
+  githubAccount?: {
+    status?: string | null;
+    syncState?: string | null;
+    lastSyncedAt?: string | null;
+  } | null;
+  projects?: ReadonlyArray<{
+    provenance?: string | null;
+  }>;
+  projectsCount?: number;
+}
+
+export interface DashboardSnapshotSummary {
+  githubRepositories: number | null;
+  githubRepositoriesAvailable: boolean;
+  githubRepositoriesSource: GitHubRepositoriesSource;
+  githubRepositoriesFreshness: GitHubRepositoriesFreshness;
+  githubRepositoriesSyncedAt: string | null;
+  githubRepositoriesPersistedCount: number | null;
+  codingProblemsLabel: string;
+  codingProblemsSolved: number | null;
+  codingProblemsAvailable: boolean;
+  codingProblemsVerifiedPlatforms: number;
+  projectsCount: number;
+}
+
+/**
+ * Reconciles GitHub repository counts, freshness/availability state, and verified coding problem
+ * totals so primary API responses and Supabase fallback responses share identical source-of-truth rules.
+ */
+export function summarizeDashboardSnapshot(
+  input: DashboardSnapshotSummaryInput,
+): DashboardSnapshotSummary {
+  const persistedAvailable =
+    typeof input.persistedGithubRepoCount === "number" &&
+    Number.isFinite(input.persistedGithubRepoCount) &&
+    input.persistedGithubRepoCount >= 0;
+  const persistedRepoCount = persistedAvailable
+    ? Math.floor(input.persistedGithubRepoCount as number)
+    : null;
+
+  const githubStat = input.codingStats.find(
+    (stat) => stat.provider.trim().toLowerCase() === "github",
+  );
+  const rawCachedPublicRepos =
+    githubStat?.metrics &&
+    typeof (githubStat.metrics as Record<string, unknown>).publicRepos === "number"
+      ? Number((githubStat.metrics as Record<string, unknown>).publicRepos)
+      : null;
+  const cachedStatRepos =
+    rawCachedPublicRepos !== null &&
+    Number.isFinite(rawCachedPublicRepos) &&
+    rawCachedPublicRepos >= 0
+      ? Math.floor(rawCachedPublicRepos)
+      : null;
+
+  const projectsList = input.projects ?? [];
+  const providerProjectCount = projectsList.filter((p) => p.provenance === "provider").length;
+  const projectsCount =
+    typeof input.projectsCount === "number" ? input.projectsCount : projectsList.length;
+
+  const githubAccount = input.githubAccount ?? null;
+  const hasSyncAttention =
+    githubAccount?.syncState === "failed" ||
+    githubAccount?.syncState === "permission_required" ||
+    githubAccount?.status === "needs_attention";
+
+  const verifiedZeroReposSynced =
+    persistedRepoCount === 0 &&
+    githubAccount?.status === "connected" &&
+    Boolean(githubAccount.lastSyncedAt) &&
+    !hasSyncAttention;
+
+  let githubRepositories: number | null = null;
+  let githubRepositoriesAvailable = false;
+  let githubRepositoriesSource: GitHubRepositoriesSource = "none";
+  let githubRepositoriesFreshness: GitHubRepositoriesFreshness = "unavailable";
+
+  if (persistedRepoCount !== null && persistedRepoCount > 0) {
+    githubRepositories = persistedRepoCount;
+    githubRepositoriesAvailable = true;
+    githubRepositoriesSource = "synced_repositories";
+    githubRepositoriesFreshness = hasSyncAttention ? "stale" : "fresh";
+  } else if (cachedStatRepos !== null) {
+    githubRepositories = cachedStatRepos;
+    githubRepositoriesAvailable = true;
+    githubRepositoriesSource = "cached_coding_stats";
+    githubRepositoriesFreshness = "stale";
+  } else if (providerProjectCount > 0) {
+    githubRepositories = providerProjectCount;
+    githubRepositoriesAvailable = true;
+    githubRepositoriesSource = "approved_projects";
+    githubRepositoriesFreshness = hasSyncAttention ? "stale" : "fresh";
+  } else if (verifiedZeroReposSynced) {
+    githubRepositories = 0;
+    githubRepositoriesAvailable = true;
+    githubRepositoriesSource = "synced_repositories";
+    githubRepositoriesFreshness = "fresh";
+  }
+
+  const codingSummary = summarizeCodingProblemMetrics(input.codingStats);
+
+  return {
+    githubRepositories,
+    githubRepositoriesAvailable,
+    githubRepositoriesSource,
+    githubRepositoriesFreshness,
+    githubRepositoriesSyncedAt:
+      githubAccount?.lastSyncedAt ??
+      (typeof githubStat?.fetchedAt === "string" ? githubStat.fetchedAt : null),
+    githubRepositoriesPersistedCount: persistedRepoCount,
+    codingProblemsLabel: codingSummary.primaryProvider,
+    codingProblemsSolved: codingSummary.hasVerifiedSolvedCount ? codingSummary.totalSolved : null,
+    codingProblemsAvailable: codingSummary.hasVerifiedSolvedCount,
+    codingProblemsVerifiedPlatforms: codingSummary.verifiedPlatformCount,
+    projectsCount,
+  };
+}

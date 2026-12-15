@@ -59,14 +59,23 @@ export interface GitHubSnapshotDisplay {
 
 export function formatGitHubSnapshotDisplay(snapshot?: {
   githubRepositories?: number | null;
+  githubRepositoriesAvailable?: boolean;
   githubRepositoriesFreshness?: "fresh" | "stale" | "unavailable";
 } | null): GitHubSnapshotDisplay {
-  const count = typeof snapshot?.githubRepositories === "number" ? snapshot.githubRepositories : 0;
+  const count =
+    typeof snapshot?.githubRepositories === "number" &&
+    Number.isFinite(snapshot.githubRepositories)
+      ? snapshot.githubRepositories
+      : null;
   const freshness = snapshot?.githubRepositoriesFreshness;
-  if (freshness === "unavailable" && count === 0) {
+  if (
+    snapshot?.githubRepositoriesAvailable === false ||
+    count === null ||
+    (freshness === "unavailable" && count === 0)
+  ) {
     return {
-      displayValue: "0",
-      subtitle: "Repositories",
+      displayValue: "Unavailable",
+      subtitle: "Not synced yet",
       isStale: false,
     };
   }

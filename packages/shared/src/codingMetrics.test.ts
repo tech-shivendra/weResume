@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { extractVerifiedCodingSolvedCount, summarizeCodingProblemMetrics } from "./codingMetrics.js";
+import {
+  extractVerifiedCodingSolvedCount,
+  summarizeCodingProblemMetrics,
+  summarizeDashboardSnapshot,
+} from "./codingMetrics.js";
 
 describe("Unified codingMetrics contract", () => {
   it("extracts verified LeetCode and Codeforces solved problem counts cleanly", () => {
@@ -104,6 +108,57 @@ describe("Unified codingMetrics contract", () => {
         { provider: "leetcode", solvedProblems: 120 },
         { provider: "codeforces", solvedProblems: 55 },
       ],
+    });
+  });
+
+  it("reconciles dashboard snapshot so persisted repositories override stale publicRepos and missing sources stay unavailable", () => {
+    const populated = summarizeDashboardSnapshot({
+      persistedGithubRepoCount: 45,
+      githubAccount: {
+        status: "connected",
+        syncState: "up_to_date",
+        lastSyncedAt: "2026-12-15T10:00:00Z",
+      },
+      codingStats: [
+        { provider: "github", metrics: { publicRepos: 34, nonForkRepos: 45 } },
+        { provider: "leetcode", metrics: { solvedCount: 41, verified: true } },
+      ],
+      projects: Array.from({ length: 12 }, () => ({ provenance: "provider" })),
+    });
+
+    expect(populated).toEqual({
+      githubRepositories: 45,
+      githubRepositoriesAvailable: true,
+      githubRepositoriesSource: "synced_repositories",
+      githubRepositoriesFreshness: "fresh",
+      githubRepositoriesSyncedAt: "2026-12-15T10:00:00Z",
+      githubRepositoriesPersistedCount: 45,
+      codingProblemsLabel: "LEETCODE",
+      codingProblemsSolved: 41,
+      codingProblemsAvailable: true,
+      codingProblemsVerifiedPlatforms: 1,
+      projectsCount: 12,
+    });
+
+    const unavailable = summarizeDashboardSnapshot({
+      persistedGithubRepoCount: null,
+      githubAccount: null,
+      codingStats: [],
+      projects: [],
+    });
+
+    expect(unavailable).toEqual({
+      githubRepositories: null,
+      githubRepositoriesAvailable: false,
+      githubRepositoriesSource: "none",
+      githubRepositoriesFreshness: "unavailable",
+      githubRepositoriesSyncedAt: null,
+      githubRepositoriesPersistedCount: null,
+      codingProblemsLabel: "CODING",
+      codingProblemsSolved: null,
+      codingProblemsAvailable: false,
+      codingProblemsVerifiedPlatforms: 0,
+      projectsCount: 0,
     });
   });
 });

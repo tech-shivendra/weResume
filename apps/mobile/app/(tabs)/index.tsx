@@ -7,8 +7,11 @@ import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons"
 import { NovaCard, NovaEyebrow } from "../../src/components/NovaCard";
 import { NovaScreen } from "../../src/components/NovaScreen";
 import {
+  hasStaleLiveConnectedAccount,
   invalidateGitHubDashboardQueries,
+  mergeDashboardWithFallbackGuard,
   refreshDashboardIfInvalidated,
+  refreshHomeDashboardSafely,
 } from "../../src/lib/dashboardCacheSync";
 import {
   formatCodingSnapshotDisplay,
@@ -30,11 +33,17 @@ export default function HomeDashboardScreen() {
   const queryClient = useQueryClient();
   const [rubricOpen, setRubricOpen] = useState(false);
   const [serverModalOpen, setServerModalOpen] = useState(false);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const autoSyncedRef = useRef(false);
+  const refreshLockRef = useRef<Promise<unknown> | null>(null);
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ["dashboard"],
-    queryFn: novaApi.getDashboard,
+    queryFn: async () => {
+      const previous = queryClient.getQueryData<Record<string, any>>(["dashboard"]);
+      const next = await novaApi.getDashboard();
+      return mergeDashboardWithFallbackGuard(previous, next);
+    },
   });
 
   useFocusEffect(
@@ -44,7 +53,11 @@ export default function HomeDashboardScreen() {
   );
 
   useEffect(() => {
-    if (autoSyncedRef.current) return;
+    if (autoSyncedRef.current || isLoading || !data) return;
+    if (!hasStaleLiveConnectedAccount(data.connectedAccounts, 10)) {
+      autoSyncedRef.current = true;
+      return;
+    }
     autoSyncedRef.current = true;
     void novaApi
       .syncAllAccounts(10)
@@ -54,17 +67,18 @@ export default function HomeDashboardScreen() {
         }
       })
       .catch(() => {});
-  }, [queryClient]);
+  }, [data, isLoading, queryClient]);
 
-  async function handleRefreshDashboard() {
-    await novaApi.syncAllAccounts().catch(() => {});
-    await Promise.all([
-      refetch(),
-      invalidateGitHubDashboardQueries(queryClient),
-    ]);
+  function handleRefreshDashboard() {
+    return refreshHomeDashboardSafely({
+      lockRef: refreshLockRef,
+      queryClient,
+      refetch,
+      onStateChange: setManualRefreshing,
+    });
   }
 
-  if (isLoading) {
+  if (isLoading && !data) {
     return (
       <NovaScreen scroll={false} contentStyle={styles.center}>
         <ActivityIndicator color={novaColors.accent} size="large" />
@@ -72,7 +86,7 @@ export default function HomeDashboardScreen() {
     );
   }
 
-  if (isError || !data) {
+  if (!data) {
     return (
       <NovaScreen>
         <NovaCard>
@@ -116,7 +130,14 @@ export default function HomeDashboardScreen() {
   const githubSnapshot = formatGitHubSnapshotDisplay(data.snapshot);
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void handleRefreshDashboard()}>
+    <NovaScreen refreshing={isRefetching || manualRefreshing} onRefresh={() => void handleRefreshDashboard()}>
+      {isError ? (
+        <NovaCard>
+          <Text style={styles.mutedText}>
+            Showing your last verified dashboard snapshot. Pull to refresh when back online.
+          </Text>
+        </NovaCard>
+      ) : null}
       {/* Greeting header */}
       <View style={styles.greetingRow}>
         <View style={styles.greetingCopy}>
@@ -176,7 +197,15 @@ export default function HomeDashboardScreen() {
       <View style={styles.metricPair}>
         <NovaCard style={styles.metricCard}>
           <NovaEyebrow>GITHUB</NovaEyebrow>
-          <Text style={styles.metricValue}>{githubSnapshot.displayValue}</Text>
+          <Text
+            style={[
+              styles.metricValue,
+              githubSnapshot.displayValue === "Unavailable" && styles.metricValueUnavailable,
+            ]}
+            numberOfLines={1}
+          >
+            {githubSnapshot.displayValue}
+          </Text>
           <Text style={styles.mutedText}>{githubSnapshot.subtitle}</Text>
         </NovaCard>
         <NovaCard style={styles.metricCard}>

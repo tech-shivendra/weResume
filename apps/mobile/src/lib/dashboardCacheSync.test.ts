@@ -3,9 +3,13 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   GITHUB_SYNC_INVALIDATION_KEYS,
+  hasStaleLiveConnectedAccount,
   invalidateGitHubDashboardQueries,
+  mergeDashboardWithFallbackGuard,
   refreshDashboardIfInvalidated,
+  refreshHomeDashboardSafely,
 } from "./dashboardCacheSync";
+import { formatGitHubSnapshotDisplay } from "./dashboardDisplay";
 
 const mobileRoot = path.resolve(__dirname, "../..");
 
@@ -58,7 +62,124 @@ describe("Stage 8C-1 Phase E — Dashboard Cache Consistency", () => {
       ghDashSrc.indexOf("} catch (err) {"),
     );
     expect(integrationsSrc).toContain("invalidateGitHubDashboardQueries(queryClient)");
+    expect(integrationsSrc).toContain("novaApi.syncAllAccounts()");
     expect(homeSrc).toContain("useFocusEffect");
     expect(homeSrc).toContain("refreshDashboardIfInvalidated(queryClient, refetch)");
+    expect(homeSrc).toContain("refreshHomeDashboardSafely(");
+
+    // Pull-to-refresh on Home must NOT execute syncAllAccounts()
+    const refreshFnMatch = homeSrc.match(/function handleRefreshDashboard[\s\S]*?\n  \}/);
+    expect(refreshFnMatch?.[0] ?? "").not.toContain("syncAllAccounts");
+  });
+
+  it("prevents incomplete or stale fallback responses from overwriting valid cached dashboard metrics", () => {
+    const cachedPrimary = {
+      readiness: { totalScore: 64 },
+      snapshot: {
+        githubRepositories: 45,
+        githubRepositoriesAvailable: true,
+        githubRepositoriesSource: "synced_repositories",
+        githubRepositoriesFreshness: "fresh",
+        githubRepositoriesSyncedAt: "2026-12-15T08:00:00Z",
+        githubRepositoriesPersistedCount: 45,
+        codingProblemsLabel: "LEETCODE",
+        codingProblemsSolved: 41,
+        codingProblemsAvailable: true,
+        codingProblemsVerifiedPlatforms: 1,
+        projectsCount: 12,
+      },
+    };
+
+    const staleFallback = {
+      _dataSource: "supabase_fallback",
+      readiness: { totalScore: 52 },
+      snapshot: {
+        githubRepositories: 34,
+        githubRepositoriesAvailable: true,
+        githubRepositoriesSource: "cached_coding_stats",
+        githubRepositoriesFreshness: "stale",
+        codingProblemsLabel: "CODING",
+        codingProblemsSolved: null,
+        codingProblemsAvailable: false,
+        codingProblemsVerifiedPlatforms: 0,
+        projectsCount: 0,
+      },
+    };
+
+    const merged = mergeDashboardWithFallbackGuard(cachedPrimary, staleFallback);
+    expect(merged.snapshot.githubRepositories).toBe(45);
+    expect(merged.snapshot.githubRepositoriesSource).toBe("synced_repositories");
+    expect(merged.snapshot.codingProblemsSolved).toBe(41);
+    expect(merged.snapshot.codingProblemsAvailable).toBe(true);
+    expect(merged.snapshot.projectsCount).toBe(12);
+    expect(merged.readiness.totalScore).toBe(64);
+  });
+
+  it("deduplicates concurrent Home pull-to-refresh gestures and skips unnecessary startup sync", async () => {
+    let resolveRefetch!: () => void;
+    const refetch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRefetch = resolve;
+        }),
+    );
+    const invalidated: Array<{ queryKey: unknown[]; refetchType?: string }> = [];
+    const mockClient = {
+      invalidateQueries: vi.fn(async (arg: { queryKey: unknown[]; refetchType?: string }) => {
+        invalidated.push(arg);
+      }),
+    };
+    const lockRef = { current: null as Promise<unknown> | null };
+    const states: boolean[] = [];
+
+    const first = refreshHomeDashboardSafely({
+      lockRef,
+      queryClient: mockClient as never,
+      refetch,
+      onStateChange: (v) => states.push(v),
+    });
+    const duplicate = refreshHomeDashboardSafely({
+      lockRef,
+      queryClient: mockClient as never,
+      refetch,
+      onStateChange: (v) => states.push(v),
+    });
+
+    expect(duplicate).toBe(first);
+    expect(refetch).toHaveBeenCalledTimes(1);
+
+    resolveRefetch();
+    await first;
+    expect(lockRef.current).toBeNull();
+    expect(states).toEqual([true, false]);
+    expect(invalidated.every((i) => i.refetchType === "none")).toBe(true);
+
+    const nowMs = Date.parse("2026-12-15T10:00:00Z");
+    expect(
+      hasStaleLiveConnectedAccount(
+        [{ provider: "github", status: "connected", lastSyncedAt: "2026-12-15T09:55:00Z" }],
+        10,
+        nowMs,
+      ),
+    ).toBe(false);
+    expect(
+      hasStaleLiveConnectedAccount(
+        [{ provider: "github", status: "connected", lastSyncedAt: "2026-12-15T09:45:00Z" }],
+        10,
+        nowMs,
+      ),
+    ).toBe(true);
+
+    expect(
+      formatGitHubSnapshotDisplay({
+        githubRepositories: null,
+        githubRepositoriesAvailable: false,
+        githubRepositoriesFreshness: "unavailable",
+      }),
+    ).toEqual({
+      displayValue: "Unavailable",
+      subtitle: "Not synced yet",
+      isStale: false,
+    });
   });
 });

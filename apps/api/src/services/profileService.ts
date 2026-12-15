@@ -1,6 +1,7 @@
 import {
   computeCareerReadiness,
   summarizeCodingProblemMetrics,
+  summarizeDashboardSnapshot,
   type ReadinessResult,
   type ScoringProfileInput,
 } from "@nova/shared";
@@ -128,49 +129,12 @@ export async function getDashboardData(userId: string) {
     ]);
 
   const githubAccount = accounts.find((a) => a.provider === "github");
-  const githubStat = codingStats.find((s) => s.provider === "github");
-  const persistedRepoCount = githubRepositories.length;
-  const cachedStatRepos =
-    githubStat && typeof (githubStat.metrics as Record<string, unknown>).publicRepos === "number"
-      ? Number((githubStat.metrics as Record<string, unknown>).publicRepos)
-      : null;
-  const providerProjectCount = projects.filter((p) => p.provenance === "provider").length;
-
-  const githubRepos =
-    persistedRepoCount > 0
-      ? persistedRepoCount
-      : cachedStatRepos !== null
-        ? cachedStatRepos
-        : providerProjectCount;
-
-  const githubRepositoriesSource: "synced_repositories" | "cached_coding_stats" | "approved_projects" | "none" =
-    persistedRepoCount > 0
-      ? "synced_repositories"
-      : cachedStatRepos !== null
-        ? "cached_coding_stats"
-        : providerProjectCount > 0
-          ? "approved_projects"
-          : "none";
-
-  const hasSyncAttention =
-    githubAccount?.syncState === "failed" ||
-    githubAccount?.syncState === "permission_required" ||
-    githubAccount?.status === "needs_attention";
-
-  const githubRepositoriesFreshness: "fresh" | "stale" | "unavailable" =
-    persistedRepoCount > 0
-      ? hasSyncAttention
-        ? "stale"
-        : "fresh"
-      : cachedStatRepos !== null
-        ? "stale"
-        : providerProjectCount > 0
-          ? hasSyncAttention
-            ? "stale"
-            : "fresh"
-          : "unavailable";
-
-  const codingSummary = summarizeCodingProblemMetrics(codingStats);
+  const snapshot = summarizeDashboardSnapshot({
+    codingStats,
+    persistedGithubRepoCount: githubRepositories.length,
+    githubAccount,
+    projects,
+  });
 
   const nextBestAction =
     accounts.filter((a) => a.status === "connected").length === 0
@@ -209,18 +173,7 @@ export async function getDashboardData(userId: string) {
     },
     targetRole: preferences.targetRole === "Custom role" && preferences.customRole ? preferences.customRole : preferences.targetRole,
     readiness,
-    snapshot: {
-      githubRepositories: githubRepos,
-      githubRepositoriesSource,
-      githubRepositoriesFreshness,
-      githubRepositoriesSyncedAt: githubAccount?.lastSyncedAt ?? githubStat?.fetchedAt ?? null,
-      githubRepositoriesPersistedCount: persistedRepoCount,
-      codingProblemsLabel: codingSummary.primaryProvider,
-      codingProblemsSolved: codingSummary.hasVerifiedSolvedCount ? codingSummary.totalSolved : null,
-      codingProblemsAvailable: codingSummary.hasVerifiedSolvedCount,
-      codingProblemsVerifiedPlatforms: codingSummary.verifiedPlatformCount,
-      projectsCount: projects.length,
-    },
+    snapshot,
     connectedAccounts: accounts,
     nextBestAction,
   };

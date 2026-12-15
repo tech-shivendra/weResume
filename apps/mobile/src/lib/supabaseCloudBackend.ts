@@ -4,6 +4,8 @@ import {
   computeJobMatchScore,
   evaluateAtsHeuristic,
   resumeContentToPlainText,
+  summarizeCodingProblemMetrics,
+  summarizeDashboardSnapshot,
   type ResumeContent,
   type ScoringProfileInput,
 } from "@nova/shared";
@@ -371,6 +373,7 @@ function mapAccount(row: Record<string, any>) {
     usernameOrUrl: row.username_or_url,
     authMode: row.auth_mode,
     status: row.status,
+    syncState: row.sync_state ?? (row.status === "connected" ? "connected" : "disconnected"),
     scopes: row.scopes ?? [],
     metadata: row.metadata ?? {},
     lastSyncedAt: row.last_synced_at,
@@ -432,6 +435,7 @@ async function fetchUnifiedBundle(client: SupabaseClient, userId: string, email:
     accRes,
     resumesRes,
     versionsRes,
+    githubReposRes,
   ] = await Promise.all([
     client.from("profiles").select("*").eq("id", userId).maybeSingle(),
     client.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
@@ -446,7 +450,34 @@ async function fetchUnifiedBundle(client: SupabaseClient, userId: string, email:
     client.from("connected_accounts").select("*").eq("user_id", userId),
     client.from("resumes").select("*").eq("user_id", userId).order("updated_at", { ascending: false }),
     client.from("resume_versions").select("*").eq("user_id", userId).order("version_number", { ascending: false }),
+    client
+      .from("github_repositories")
+      .select("id, visibility, user_approved, included_in_profile, stars")
+      .eq("user_id", userId),
   ]);
+
+  const queryErrors = [
+    profileRes.error,
+    prefsRes.error,
+    careerRes.error,
+    expRes.error,
+    eduRes.error,
+    skillsRes.error,
+    projRes.error,
+    statsRes.error,
+    achRes.error,
+    evRes.error,
+    accRes.error,
+    resumesRes.error,
+    versionsRes.error,
+    githubReposRes.error,
+  ].filter(Boolean);
+  if (queryErrors.length > 0) {
+    throw mapSupabaseError(
+      queryErrors[0],
+      "Dashboard fallback is incomplete because one or more cloud sources failed to load.",
+    );
+  }
 
   const profile = profileRes.data
     ? mapSupabaseProfileRow(profileRes.data, email)
@@ -488,11 +519,7 @@ async function fetchUnifiedBundle(client: SupabaseClient, userId: string, email:
       ? String(preferences.customRole)
       : String(preferences.targetRole);
 
-  const codingSolvedCount = codingStats.reduce((sum, stat) => {
-    const m = stat.metrics as Record<string, unknown>;
-    const solved = Number(m.solvedProblems ?? m.solvedCount ?? 0);
-    return sum + (Number.isFinite(solved) ? solved : 0);
-  }, 0);
+  const codingSolvedCount = summarizeCodingProblemMetrics(codingStats).totalSolved;
 
   const scoringInput: ScoringProfileInput = {
     targetRole: effectiveRole,
@@ -530,6 +557,14 @@ async function fetchUnifiedBundle(client: SupabaseClient, userId: string, email:
       { onConflict: "user_id" },
     );
 
+  const githubRepositories = (githubReposRes.data ?? []).map((row: Record<string, any>) => ({
+    id: row.id,
+    visibility: row.visibility,
+    userApproved: Boolean(row.user_approved),
+    includedInProfile: row.included_in_profile ?? true,
+    stars: row.stars ?? 0,
+  }));
+
   return {
     profile,
     preferences,
@@ -545,6 +580,7 @@ async function fetchUnifiedBundle(client: SupabaseClient, userId: string, email:
     skills,
     projects,
     codingStats,
+    githubRepositories,
     achievements: (achRes.data ?? []).map((a: Record<string, any>) => ({
       id: a.id,
       title: a.title,
@@ -991,14 +1027,13 @@ export async function handleSupabaseCloudFallback<T>(
   // /dashboard
   if (pathname === "/dashboard" && method === "GET") {
     const bundle = await fetchUnifiedBundle(client, userId, email);
-    const githubStat = bundle.codingStats.find((s) => s.provider === "github");
-    const githubRepos = githubStat
-      ? Number((githubStat.metrics as Record<string, unknown>).publicRepos ?? bundle.projects.length)
-      : bundle.projects.filter((p) => p.provenance === "provider").length;
-    const codingSolved = bundle.codingStats
-      .filter((s) => s.provider !== "github")
-      .reduce((sum, stat) => sum + Number((stat.metrics as Record<string, unknown>).solvedProblems ?? 0), 0);
-    const primaryCodingStat = bundle.codingStats.find((s) => s.provider !== "github");
+    const githubAccount = bundle.connectedAccounts.find((a) => a.provider === "github");
+    const snapshot = summarizeDashboardSnapshot({
+      codingStats: bundle.codingStats,
+      persistedGithubRepoCount: bundle.githubRepositories.length,
+      githubAccount,
+      projects: bundle.projects,
+    });
 
     const nextBestAction =
       bundle.connectedAccounts.filter((a) => a.status === "connected").length === 0
@@ -1037,14 +1072,10 @@ export async function handleSupabaseCloudFallback<T>(
       },
       targetRole: bundle.scoringInput.targetRole,
       readiness: bundle.readiness,
-      snapshot: {
-        githubRepositories: githubRepos,
-        codingProblemsLabel: primaryCodingStat ? primaryCodingStat.provider.toUpperCase() : "CODING",
-        codingProblemsSolved: codingSolved,
-        projectsCount: bundle.projects.length,
-      },
+      snapshot,
       connectedAccounts: bundle.connectedAccounts,
       nextBestAction,
+      _dataSource: "supabase_fallback",
     } as T;
   }
 
