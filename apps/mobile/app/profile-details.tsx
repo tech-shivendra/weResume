@@ -2,23 +2,23 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
-import { NovaScreen } from "../src/components/NovaScreen";
-import { novaApi } from "../src/services/apiClient";
-import { novaColors, novaFonts } from "../src/theme/tokens";
+import { WeResumeCard, WeResumeEyebrow, WeResumeHeadline, WeResumeSubtitle } from "../src/components/WeResumeCard";
+import { WeResumeScreen } from "../src/components/WeResumeScreen";
+import { weResumeApi } from "../src/services/apiClient";
+import { weResumeColors, weResumeFonts } from "../src/theme/tokens";
 
 export default function ProfileDetailsScreen() {
   const router = useRouter();
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["career-profile"],
-    queryFn: novaApi.getCareerProfile,
+    queryFn: weResumeApi.getCareerProfile,
   });
 
   if (isLoading || !data) {
     return (
-      <NovaScreen scroll={false} contentStyle={styles.center}>
-        <ActivityIndicator color={novaColors.accent} size="large" />
-      </NovaScreen>
+      <WeResumeScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={weResumeColors.accent} size="large" />
+      </WeResumeScreen>
     );
   }
 
@@ -29,16 +29,16 @@ export default function ProfileDetailsScreen() {
   const evidence = (data.evidenceSources as Array<Record<string, any>>) ?? [];
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+    <WeResumeScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
       <Pressable onPress={() => router.back()}>
         <Text style={styles.accentLink}>‹  Back</Text>
       </Pressable>
 
-      <NovaHeadline>Unified career evidence</NovaHeadline>
-      <NovaSubtitle>Every claim keeps its source platform and verification status.</NovaSubtitle>
+      <WeResumeHeadline>Unified career evidence</WeResumeHeadline>
+      <WeResumeSubtitle>Every claim keeps its source platform and verification status.</WeResumeSubtitle>
 
-      <NovaCard>
-        <NovaEyebrow>{`PROJECTS (${projects.length})`}</NovaEyebrow>
+      <WeResumeCard>
+        <WeResumeEyebrow>{`PROJECTS (${projects.length})`}</WeResumeEyebrow>
         {projects.length === 0 ? (
           <Text style={styles.mutedText}>No projects recorded yet.</Text>
         ) : (
@@ -51,10 +51,10 @@ export default function ProfileDetailsScreen() {
             </View>
           ))
         )}
-      </NovaCard>
+      </WeResumeCard>
 
-      <NovaCard>
-        <NovaEyebrow>{`SKILLS (${skills.length})`}</NovaEyebrow>
+      <WeResumeCard>
+        <WeResumeEyebrow>{`SKILLS (${skills.length})`}</WeResumeEyebrow>
         {skills.length === 0 ? (
           <Text style={styles.mutedText}>No skills recorded yet.</Text>
         ) : (
@@ -64,10 +64,10 @@ export default function ProfileDetailsScreen() {
             </Text>
           ))
         )}
-      </NovaCard>
+      </WeResumeCard>
 
-      <NovaCard>
-        <NovaEyebrow>{`EXPERIENCE (${experiences.length})`}</NovaEyebrow>
+      <WeResumeCard>
+        <WeResumeEyebrow>{`EXPERIENCE (${experiences.length})`}</WeResumeEyebrow>
         {experiences.length === 0 ? (
           <Text style={styles.mutedText}>No work or internship experience added yet.</Text>
         ) : (
@@ -78,10 +78,10 @@ export default function ProfileDetailsScreen() {
             </View>
           ))
         )}
-      </NovaCard>
+      </WeResumeCard>
 
-      <NovaCard>
-        <NovaEyebrow>{`CODING STATS (${codingStats.length})`}</NovaEyebrow>
+      <WeResumeCard>
+        <WeResumeEyebrow>{`CODING STATS (${codingStats.length})`}</WeResumeEyebrow>
         {codingStats.length === 0 ? (
           <Text style={styles.mutedText}>No coding statistics synced yet.</Text>
         ) : (
@@ -91,25 +91,25 @@ export default function ProfileDetailsScreen() {
             </Text>
           ))
         )}
-      </NovaCard>
+      </WeResumeCard>
 
-      <NovaCard>
-        <NovaEyebrow>{`PROVENANCE AUDIT (${evidence.length})`}</NovaEyebrow>
+      <WeResumeCard>
+        <WeResumeEyebrow>{`PROVENANCE AUDIT (${evidence.length})`}</WeResumeEyebrow>
         {evidence.slice(0, 8).map((ev) => (
           <Text key={ev.id} style={styles.mutedText}>
             • {ev.entityType} via {ev.provider} ({ev.confidenceStatus})
           </Text>
         ))}
-      </NovaCard>
-    </NovaScreen>
+      </WeResumeCard>
+    </WeResumeScreen>
   );
 }
 
 const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
-  accentLink: { fontFamily: novaFonts.medium, fontSize: 12, color: novaColors.accent },
-  item: { gap: 2, paddingBottom: 6, borderBottomColor: novaColors.borderSubtle, borderBottomWidth: 1 },
-  itemTitle: { fontFamily: novaFonts.semiBold, fontSize: 12.5, color: novaColors.textPrimary },
-  badge: { fontFamily: novaFonts.medium, fontSize: 10.5, color: novaColors.success },
-  mutedText: { fontFamily: novaFonts.regular, fontSize: 11, lineHeight: 16, color: novaColors.textSecondary },
+  accentLink: { fontFamily: weResumeFonts.medium, fontSize: 12, color: weResumeColors.accent },
+  item: { gap: 2, paddingBottom: 6, borderBottomColor: weResumeColors.borderSubtle, borderBottomWidth: 1 },
+  itemTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 12.5, color: weResumeColors.textPrimary },
+  badge: { fontFamily: weResumeFonts.medium, fontSize: 10.5, color: weResumeColors.success },
+  mutedText: { fontFamily: weResumeFonts.regular, fontSize: 11, lineHeight: 16, color: weResumeColors.textSecondary },
 });

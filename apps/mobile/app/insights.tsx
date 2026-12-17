@@ -2,12 +2,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
-import { NovaCard, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
-import { NovaScreen } from "../src/components/NovaScreen";
+import { PrimaryButton, SecondaryButton } from "../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeHeadline, WeResumeSubtitle } from "../src/components/WeResumeCard";
+import { WeResumeScreen } from "../src/components/WeResumeScreen";
 import { runGuardedUiAction } from "../src/lib/uiError";
-import { novaApi } from "../src/services/apiClient";
-import { novaColors, novaFonts } from "../src/theme/tokens";
+import { weResumeApi } from "../src/services/apiClient";
+import { weResumeColors, weResumeFonts } from "../src/theme/tokens";
 
 export default function CareerInsightsScreen() {
   const router = useRouter();
@@ -20,7 +20,7 @@ export default function CareerInsightsScreen() {
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["insights"],
-    queryFn: novaApi.getInsights,
+    queryFn: weResumeApi.getInsights,
   });
 
   async function handleGeneratePlan(planType: "7_day" | "30_day" | "interview") {
@@ -31,7 +31,7 @@ export default function CareerInsightsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not generate a roadmap right now. Please try again.",
       action: async () => {
-        await novaApi.generateRoadmap(planType);
+        await weResumeApi.generateRoadmap(planType);
         await queryClient.invalidateQueries({ queryKey: ["insights"] });
       },
     });
@@ -45,7 +45,7 @@ export default function CareerInsightsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not update roadmap task right now.",
       action: async () => {
-        await novaApi.toggleRoadmapTask(taskId, !completed);
+        await weResumeApi.toggleRoadmapTask(taskId, !completed);
         await queryClient.invalidateQueries({ queryKey: ["insights"] });
       },
     });
@@ -53,9 +53,9 @@ export default function CareerInsightsScreen() {
 
   if (isLoading || !data) {
     return (
-      <NovaScreen scroll={false} contentStyle={styles.center}>
-        <ActivityIndicator color={novaColors.accent} size="large" />
-      </NovaScreen>
+      <WeResumeScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={weResumeColors.accent} size="large" />
+      </WeResumeScreen>
     );
   }
 
@@ -64,16 +64,16 @@ export default function CareerInsightsScreen() {
   const portfolio = data.portfolioBuilder as { title: string; subtitle: string; label: string };
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+    <WeResumeScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
       <Pressable onPress={() => router.back()}>
         <Text style={styles.accentLink}>‹  Back</Text>
       </Pressable>
 
-      <NovaHeadline>Your growth map</NovaHeadline>
-      <NovaSubtitle>Evidence-backed insights for your target role.</NovaSubtitle>
+      <WeResumeHeadline>Your growth map</WeResumeHeadline>
+      <WeResumeSubtitle>Evidence-backed insights for your target role.</WeResumeSubtitle>
 
       {/* Skill profile card matching Figma 1:162 */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>{data.targetRole}</Text>
         {skillGaps.slice(0, 6).map((item) => (
           <View key={item.skill} style={styles.skillRow}>
@@ -92,10 +92,10 @@ export default function CareerInsightsScreen() {
             </Text>
           </View>
         ))}
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Recommended next step */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>{data.recommendedProject.title}</Text>
         <Text style={styles.mutedText}>{data.recommendedProject.description}</Text>
         {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
@@ -116,11 +116,11 @@ export default function CareerInsightsScreen() {
             loading={generating}
           />
         </View>
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Active Roadmaps */}
       {roadmaps.slice(0, 2).map((map) => (
-        <NovaCard key={map.id}>
+        <WeResumeCard key={map.id}>
           <Text style={styles.cardTitle}>{map.title}</Text>
           {(map.tasks as Array<Record<string, any>>).map((t) => (
             <Pressable
@@ -138,11 +138,11 @@ export default function CareerInsightsScreen() {
               </View>
             </Pressable>
           ))}
-        </NovaCard>
+        </WeResumeCard>
       ))}
 
       {/* AI Career Agent bridge */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>Ask about your next move</Text>
         <Text style={styles.mutedText}>
           What am I missing for a {data.targetRole} role?
@@ -151,34 +151,34 @@ export default function CareerInsightsScreen() {
           title="Ask Career Copilot"
           onPress={() => router.push("/(tabs)/agent")}
         />
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Portfolio Maker — strictly COMING SOON per PRD 5.12 */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>{portfolio.title}</Text>
         <Text style={styles.mutedText}>{portfolio.subtitle}</Text>
         <Text style={styles.comingSoon}>{portfolio.label}</Text>
-      </NovaCard>
-    </NovaScreen>
+      </WeResumeCard>
+    </WeResumeScreen>
   );
 }
 
 const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
-  accentLink: { fontFamily: novaFonts.medium, fontSize: 12, color: novaColors.accent },
-  cardTitle: { fontFamily: novaFonts.semiBold, fontSize: 14, color: novaColors.textPrimary },
-  mutedText: { fontFamily: novaFonts.regular, fontSize: 11, lineHeight: 16, color: novaColors.textSecondary },
+  accentLink: { fontFamily: weResumeFonts.medium, fontSize: 12, color: weResumeColors.accent },
+  cardTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 14, color: weResumeColors.textPrimary },
+  mutedText: { fontFamily: weResumeFonts.regular, fontSize: 11, lineHeight: 16, color: weResumeColors.textSecondary },
   skillRow: { gap: 1, paddingVertical: 2 },
-  skillName: { fontFamily: novaFonts.medium, fontSize: 12.5, color: novaColors.textPrimary },
-  skillEvidence: { fontFamily: novaFonts.regular, fontSize: 10.5 },
-  statusStrong: { color: novaColors.success },
-  statusDeveloping: { color: novaColors.accent },
-  statusMissing: { color: novaColors.textSecondary },
+  skillName: { fontFamily: weResumeFonts.medium, fontSize: 12.5, color: weResumeColors.textPrimary },
+  skillEvidence: { fontFamily: weResumeFonts.regular, fontSize: 10.5 },
+  statusStrong: { color: weResumeColors.success },
+  statusDeveloping: { color: weResumeColors.accent },
+  statusMissing: { color: weResumeColors.textSecondary },
   btnRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  taskRow: { flexDirection: "row", gap: 10, paddingVertical: 5, borderTopColor: novaColors.borderSubtle, borderTopWidth: 1 },
-  taskNum: { fontFamily: novaFonts.semiBold, fontSize: 12, color: novaColors.accent, width: 22 },
+  taskRow: { flexDirection: "row", gap: 10, paddingVertical: 5, borderTopColor: weResumeColors.borderSubtle, borderTopWidth: 1 },
+  taskNum: { fontFamily: weResumeFonts.semiBold, fontSize: 12, color: weResumeColors.accent, width: 22 },
   taskCopy: { flex: 1, gap: 2 },
-  completedText: { textDecorationLine: "line-through", color: novaColors.textSecondary },
-  comingSoon: { fontFamily: novaFonts.semiBold, fontSize: 10, letterSpacing: 0.7, color: novaColors.accent },
-  errorText: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.danger },
+  completedText: { textDecorationLine: "line-through", color: weResumeColors.textSecondary },
+  comingSoon: { fontFamily: weResumeFonts.semiBold, fontSize: 10, letterSpacing: 0.7, color: weResumeColors.accent },
+  errorText: { fontFamily: weResumeFonts.medium, fontSize: 11.5, color: weResumeColors.danger },
 });

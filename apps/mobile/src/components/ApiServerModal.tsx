@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { getApiBaseUrl, normalizeApiBaseUrl, novaApi, resetApiAvailabilityCache } from "../services/apiClient";
+import { getApiBaseUrl, normalizeApiBaseUrl, weResumeApi, resetApiAvailabilityCache } from "../services/apiClient";
 import { useAuthStore } from "../stores/authStore";
-import { novaColors, novaFonts, novaRadii } from "../theme/tokens";
-import { PrimaryButton, SecondaryButton } from "./NovaButtons";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../theme/tokens";
+import { PrimaryButton, SecondaryButton } from "./WeResumeButtons";
 
 interface ApiServerModalProps {
   visible: boolean;
@@ -42,7 +42,7 @@ export function ApiServerModal({ visible, onClose, onSaved }: ApiServerModalProp
         setStatusMsg("Production builds require an https:// API server URL.");
         return;
       }
-      const health = await novaApi.checkHealth(normalized);
+      const health = await weResumeApi.checkHealth(normalized);
       await setApiBaseUrlOverride(normalized);
       setStatusMsg(
         `Connected (${health.databaseMode ?? "ok"} mode). LinkedIn: ${
@@ -82,7 +82,7 @@ export function ApiServerModal({ visible, onClose, onSaved }: ApiServerModalProp
             value={serverUrlDraft}
             onChangeText={setServerUrlDraft}
             placeholder="https://api.example.com"
-            placeholderTextColor={novaColors.textMuted}
+            placeholderTextColor={weResumeColors.textMuted}
             style={styles.input}
             autoCapitalize="none"
             autoCorrect={false}
@@ -107,47 +107,47 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   card: {
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surface,
+    borderRadius: weResumeRadii.card,
     padding: 18,
     gap: 12,
     borderWidth: 1,
-    borderColor: novaColors.border,
+    borderColor: weResumeColors.border,
   },
   title: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 15,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   body: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11.5,
     lineHeight: 17,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   statusText: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   closeWrap: {
     alignItems: "center",
     paddingVertical: 4,
   },
   closeText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
 });

@@ -5,13 +5,13 @@ import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
 import { LinkedInProfileImportSection } from "../../src/components/LinkedInProfileImportSection";
-import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
-import { NovaCard, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeHeadline, WeResumeSubtitle } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import { runGuardedUiAction } from "../../src/lib/uiError";
-import { ApiError, novaApi } from "../../src/services/apiClient";
+import { ApiError, weResumeApi } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 export default function ProfileAndSettingsScreen() {
   const router = useRouter();
@@ -32,7 +32,7 @@ export default function ProfileAndSettingsScreen() {
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["career-profile"],
-    queryFn: novaApi.getCareerProfile,
+    queryFn: weResumeApi.getCareerProfile,
   });
 
   const profile = data?.profile as Record<string, any> | undefined;
@@ -59,7 +59,7 @@ export default function ProfileAndSettingsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not save profile changes right now.",
       action: async () => {
-        const res = await novaApi.updateProfile({
+        const res = await weResumeApi.updateProfile({
           fullName: fullNameDraft.trim() || undefined,
           headline: headlineDraft.trim() || undefined,
         });
@@ -82,7 +82,7 @@ export default function ProfileAndSettingsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not save preferences right now.",
       action: async () => {
-        await novaApi.updatePreferences({
+        await weResumeApi.updatePreferences({
           targetRole: roleDraft,
           experienceLevel: prefs?.experienceLevel ?? "Student / Fresher",
           country: prefs?.country ?? "India",
@@ -104,7 +104,7 @@ export default function ProfileAndSettingsScreen() {
   async function handleSyncAccount(accountId: string) {
     setBusy(true);
     try {
-      const res = await novaApi.syncAccount(accountId);
+      const res = await weResumeApi.syncAccount(accountId);
       setSelectedAccount(res.account ?? null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
@@ -124,7 +124,7 @@ export default function ProfileAndSettingsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not disconnect this account. Please try again.",
       action: async () => {
-        await novaApi.disconnectAccount(accountId);
+        await weResumeApi.disconnectAccount(accountId);
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["career-profile"] }),
           queryClient.invalidateQueries({ queryKey: ["integrations"] }),
@@ -140,7 +140,7 @@ export default function ProfileAndSettingsScreen() {
   async function handleDownloadData() {
     setBusy(true);
     try {
-      const exported = await novaApi.exportPrivacyData();
+      const exported = await weResumeApi.exportPrivacyData();
       await Share.share({
         title: "WeResume Personal Data Export",
         message: JSON.stringify(exported, null, 2),
@@ -169,7 +169,7 @@ export default function ProfileAndSettingsScreen() {
               showAlert: Alert.alert,
               fallbackMessage: "Account deletion requires an active backend connection and could not be completed.",
               action: async () => {
-                const res = await novaApi.deleteAccount();
+                const res = await weResumeApi.deleteAccount();
                 if (!res?.deleted) {
                   throw new Error("Account deletion was not confirmed by the server.");
                 }
@@ -187,7 +187,7 @@ export default function ProfileAndSettingsScreen() {
 
   async function handleSignOut() {
     try {
-      await novaApi.signOut();
+      await weResumeApi.signOut();
     } catch {
       // Clear local session regardless
     }
@@ -196,21 +196,21 @@ export default function ProfileAndSettingsScreen() {
 
   if (isLoading) {
     return (
-      <NovaScreen scroll={false} contentStyle={styles.center}>
-        <ActivityIndicator color={novaColors.accent} size="large" />
-      </NovaScreen>
+      <WeResumeScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={weResumeColors.accent} size="large" />
+      </WeResumeScreen>
     );
   }
 
   const connectedCount = accounts.filter((a) => a.status === "connected").length;
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
-      <NovaHeadline>Your profile</NovaHeadline>
-      <NovaSubtitle>Manage your professional identity and data.</NovaSubtitle>
+    <WeResumeScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+      <WeResumeHeadline>Your profile</WeResumeHeadline>
+      <WeResumeSubtitle>Manage your professional identity and data.</WeResumeSubtitle>
 
       {/* Profile identity card matching Figma 2:139 */}
-      <NovaCard>
+      <WeResumeCard>
         <View style={styles.rowBetween}>
           <Text style={styles.identityName}>{profile?.fullName || "WeResume Member"}</Text>
           <Pressable onPress={openProfileEditor}>
@@ -222,10 +222,10 @@ export default function ProfileAndSettingsScreen() {
         </Text>
         <Text style={styles.emailText}>{profile?.email ?? "No email set"}</Text>
         <SecondaryButton title="View details" onPress={() => router.push("/profile-details")} />
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Career preferences card matching Figma 2:145 */}
-      <NovaCard>
+      <WeResumeCard>
         <View style={styles.rowBetween}>
           <Text style={styles.cardTitle}>Career preferences</Text>
           <Pressable onPress={openPrefsEditor}>
@@ -239,10 +239,10 @@ export default function ProfileAndSettingsScreen() {
         <Text style={styles.prefRow}>
           {`Location  ·  ${[prefs?.preferredCity, prefs?.country].filter(Boolean).join(", ")} (${prefs?.workMode})`}
         </Text>
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Connected accounts INSIDE Profile per PRD 5.3 & Figma 2:149 */}
-      <NovaCard>
+      <WeResumeCard>
         <View style={styles.rowBetween}>
           <Text style={styles.cardTitle}>Connected accounts</Text>
           <Pressable onPress={() => router.push("/integrations")}>
@@ -276,10 +276,10 @@ export default function ProfileAndSettingsScreen() {
         <Text style={styles.connectedSummary}>
           {connectedCount} connected · Tap any account to sync, reconnect, or disconnect
         </Text>
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Privacy and security matching Figma 2:154 */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>Privacy and security</Text>
         <Pressable onPress={() => router.push("/profile-details")}>
           <Text style={styles.privacyItem}>Data permissions & provenance</Text>
@@ -298,7 +298,7 @@ export default function ProfileAndSettingsScreen() {
         <Pressable onPress={handleSignOut}>
           <Text style={styles.signOutItem}>Sign out</Text>
         </Pressable>
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Connected Account Detail Modal */}
       <Modal visible={Boolean(selectedAccount)} animationType="slide" transparent>
@@ -396,7 +396,7 @@ export default function ProfileAndSettingsScreen() {
           void queryClient.invalidateQueries();
         }}
       />
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
@@ -404,15 +404,15 @@ const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   titlePair: { flexDirection: "row", alignItems: "center", gap: 10 },
-  identityName: { fontFamily: novaFonts.semiBold, fontSize: 16, color: novaColors.textPrimary },
-  cardTitle: { fontFamily: novaFonts.semiBold, fontSize: 14, color: novaColors.textPrimary },
-  accentLink: { fontFamily: novaFonts.semiBold, fontSize: 11.5, color: novaColors.accent },
-  mutedText: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textSecondary },
-  emailText: { fontFamily: novaFonts.regular, fontSize: 10.5, color: novaColors.textSecondary },
-  prefRow: { fontFamily: novaFonts.regular, fontSize: 12, color: novaColors.textPrimary },
+  identityName: { fontFamily: weResumeFonts.semiBold, fontSize: 16, color: weResumeColors.textPrimary },
+  cardTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 14, color: weResumeColors.textPrimary },
+  accentLink: { fontFamily: weResumeFonts.semiBold, fontSize: 11.5, color: weResumeColors.accent },
+  mutedText: { fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.textSecondary },
+  emailText: { fontFamily: weResumeFonts.regular, fontSize: 10.5, color: weResumeColors.textSecondary },
+  prefRow: { fontFamily: weResumeFonts.regular, fontSize: 12, color: weResumeColors.textPrimary },
   connectedRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   connectedTile: {
-    backgroundColor: novaColors.surfaceSoftTint,
+    backgroundColor: weResumeColors.surfaceSoftTint,
     borderRadius: 11,
     padding: 8,
     width: 88,
@@ -421,23 +421,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 5,
   },
-  tileName: { fontFamily: novaFonts.medium, fontSize: 9.5, color: novaColors.textPrimary },
-  connectedSummary: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.success },
-  privacyItem: { fontFamily: novaFonts.regular, fontSize: 12.5, color: novaColors.textPrimary, paddingVertical: 2 },
-  dangerItem: { fontFamily: novaFonts.medium, fontSize: 12.5, color: novaColors.danger, paddingVertical: 2 },
-  signOutItem: { fontFamily: novaFonts.regular, fontSize: 12.5, color: novaColors.textSecondary, paddingVertical: 2 },
+  tileName: { fontFamily: weResumeFonts.medium, fontSize: 9.5, color: weResumeColors.textPrimary },
+  connectedSummary: { fontFamily: weResumeFonts.regular, fontSize: 10, color: weResumeColors.success },
+  privacyItem: { fontFamily: weResumeFonts.regular, fontSize: 12.5, color: weResumeColors.textPrimary, paddingVertical: 2 },
+  dangerItem: { fontFamily: weResumeFonts.medium, fontSize: 12.5, color: weResumeColors.danger, paddingVertical: 2 },
+  signOutItem: { fontFamily: weResumeFonts.regular, fontSize: 12.5, color: weResumeColors.textSecondary, paddingVertical: 2 },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(37, 25, 35, 0.45)", justifyContent: "flex-end" },
-  modalCard: { backgroundColor: novaColors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
+  modalCard: { backgroundColor: weResumeColors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 13,
     paddingVertical: 11,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   pillWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

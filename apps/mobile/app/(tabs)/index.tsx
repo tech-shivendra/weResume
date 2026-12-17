@@ -3,9 +3,9 @@ import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
-import { PlatformMark, SecondaryButton } from "../../src/components/NovaButtons";
-import { NovaCard, NovaEyebrow } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { PlatformMark, SecondaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeEyebrow } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import {
   mergeDashboardWithFallbackGuard,
   refreshDashboardIfInvalidated,
@@ -17,8 +17,8 @@ import {
   formatGitHubSnapshotDisplay,
   formatTimeAwareGreeting,
 } from "../../src/lib/dashboardDisplay";
-import { novaApi } from "../../src/services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { weResumeApi } from "../../src/services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 function formatTodayLabel(): string {
   return new Date()
@@ -38,7 +38,7 @@ export default function HomeDashboardScreen() {
     queryKey: ["dashboard"],
     queryFn: async () => {
       const previous = queryClient.getQueryData<Record<string, any>>(["dashboard"]);
-      const next = await novaApi.getDashboard();
+      const next = await weResumeApi.getDashboard();
       return mergeDashboardWithFallbackGuard(previous, next);
     },
   });
@@ -60,16 +60,16 @@ export default function HomeDashboardScreen() {
 
   if (isLoading && !data) {
     return (
-      <NovaScreen scroll={false} contentStyle={styles.center}>
-        <ActivityIndicator color={novaColors.accent} size="large" />
-      </NovaScreen>
+      <WeResumeScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={weResumeColors.accent} size="large" />
+      </WeResumeScreen>
     );
   }
 
   if (!data) {
     return (
-      <NovaScreen>
-        <NovaCard>
+      <WeResumeScreen>
+        <WeResumeCard>
           <Text style={styles.cardTitle}>Unable to load dashboard</Text>
           <Text style={styles.mutedText}>
             {error instanceof Error ? error.message : "Check your connection and try again."}
@@ -78,13 +78,13 @@ export default function HomeDashboardScreen() {
           {__DEV__ ? (
             <SecondaryButton title="Developer Diagnostics" onPress={() => setServerModalOpen(true)} />
           ) : null}
-        </NovaCard>
+        </WeResumeCard>
         <ApiServerModal
           visible={serverModalOpen}
           onClose={() => setServerModalOpen(false)}
           onSaved={() => void refetch()}
         />
-      </NovaScreen>
+      </WeResumeScreen>
     );
   }
 
@@ -110,13 +110,13 @@ export default function HomeDashboardScreen() {
   const githubSnapshot = formatGitHubSnapshotDisplay(data.snapshot);
 
   return (
-    <NovaScreen refreshing={isRefetching || manualRefreshing} onRefresh={() => void handleRefreshDashboard()}>
+    <WeResumeScreen refreshing={isRefetching || manualRefreshing} onRefresh={() => void handleRefreshDashboard()}>
       {isError ? (
-        <NovaCard>
+        <WeResumeCard>
           <Text style={styles.mutedText}>
             Showing your last verified dashboard snapshot. Pull to refresh when back online.
           </Text>
-        </NovaCard>
+        </WeResumeCard>
       ) : null}
       {/* Greeting header */}
       <View style={styles.greetingRow}>
@@ -142,9 +142,9 @@ export default function HomeDashboardScreen() {
 
       {/* Career readiness score card */}
       <Pressable onPress={() => setRubricOpen(true)}>
-        <NovaCard>
+        <WeResumeCard>
           <View style={styles.rowBetween}>
-            <NovaEyebrow>CAREER READINESS</NovaEyebrow>
+            <WeResumeEyebrow>CAREER READINESS</WeResumeEyebrow>
             <Text style={styles.accentLink}>Score rubric →</Text>
           </View>
           <View style={styles.scoreRow}>
@@ -163,7 +163,7 @@ export default function HomeDashboardScreen() {
           <Text style={styles.mutedText}>
             Target: {data.targetRole} · Tap to view verified breakdown
           </Text>
-        </NovaCard>
+        </WeResumeCard>
       </Pressable>
 
       {/* Snapshot heading + Metric pair */}
@@ -175,8 +175,8 @@ export default function HomeDashboardScreen() {
       </View>
 
       <View style={styles.metricPair}>
-        <NovaCard style={styles.metricCard}>
-          <NovaEyebrow>GITHUB</NovaEyebrow>
+        <WeResumeCard style={styles.metricCard}>
+          <WeResumeEyebrow>GITHUB</WeResumeEyebrow>
           <Text
             style={[
               styles.metricValue,
@@ -187,9 +187,9 @@ export default function HomeDashboardScreen() {
             {githubSnapshot.displayValue}
           </Text>
           <Text style={styles.mutedText}>{githubSnapshot.subtitle}</Text>
-        </NovaCard>
-        <NovaCard style={styles.metricCard}>
-          <NovaEyebrow>{data.snapshot.codingProblemsLabel}</NovaEyebrow>
+        </WeResumeCard>
+        <WeResumeCard style={styles.metricCard}>
+          <WeResumeEyebrow>{data.snapshot.codingProblemsLabel}</WeResumeEyebrow>
           <Text
             style={[
               styles.metricValue,
@@ -200,7 +200,7 @@ export default function HomeDashboardScreen() {
             {codingSnapshot.displayValue}
           </Text>
           <Text style={styles.mutedText}>{codingSnapshot.subtitle}</Text>
-        </NovaCard>
+        </WeResumeCard>
       </View>
 
       {/* Quick navigation shortcuts to Growth Map & ATS Analyzer */}
@@ -216,7 +216,7 @@ export default function HomeDashboardScreen() {
       </View>
 
       {/* Connected platforms */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>Connected accounts</Text>
         {connectedOnly.length === 0 ? (
           <Text style={styles.mutedText}>
@@ -251,17 +251,17 @@ export default function HomeDashboardScreen() {
         <Pressable onPress={() => router.push("/integrations")}>
           <Text style={styles.accentAction}>+ Connect another platform</Text>
         </Pressable>
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Next best action */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>{nextAction.title}</Text>
         <Text style={styles.mutedText}>{nextAction.description}</Text>
         <SecondaryButton
           title={nextAction.ctaLabel}
           onPress={() => router.push(nextAction.route as never)}
         />
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Readiness Rubric Modal */}
       <Modal visible={rubricOpen} animationType="slide" transparent>
@@ -298,7 +298,7 @@ export default function HomeDashboardScreen() {
           </View>
         </View>
       </Modal>
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
@@ -318,16 +318,16 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   dateLabel: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 9.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
     letterSpacing: 0.5,
   },
   greetingText: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 24,
     lineHeight: 30,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   avatar: {
     width: 38,
@@ -338,14 +338,14 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: novaColors.accent,
+    backgroundColor: weResumeColors.accent,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarInitial: {
-    fontFamily: novaFonts.bold,
+    fontFamily: weResumeFonts.bold,
     fontSize: 15,
-    color: novaColors.white,
+    color: weResumeColors.white,
   },
   rowBetween: {
     flexDirection: "row",
@@ -359,42 +359,42 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   scoreBig: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 40,
     lineHeight: 46,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   scoreOutOf: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
     marginBottom: 8,
   },
   scoreSummary: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11.5,
-    color: novaColors.success,
+    color: weResumeColors.success,
   },
   progressTrack: {
     height: 6,
     borderRadius: 4,
-    backgroundColor: novaColors.surfaceRaised,
+    backgroundColor: weResumeColors.surfaceRaised,
     overflow: "hidden",
   },
   progressFill: {
     height: "100%",
     borderRadius: 4,
-    backgroundColor: novaColors.success,
+    backgroundColor: weResumeColors.success,
   },
   sectionTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 15,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   accentLink: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11.5,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   metricPair: {
     flexDirection: "row",
@@ -404,14 +404,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   metricValue: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 24,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   metricValueUnavailable: {
     fontSize: 16,
     lineHeight: 28,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   quickRow: {
     flexDirection: "row",
@@ -419,31 +419,31 @@ const styles = StyleSheet.create({
   },
   quickCard: {
     flex: 1,
-    backgroundColor: novaColors.surfaceRaised,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surfaceRaised,
+    borderRadius: weResumeRadii.card,
     padding: 14,
     gap: 3,
   },
   quickTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 13,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   quickSub: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 10.5,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   cardTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 14.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   mutedText: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11,
     lineHeight: 16,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   accountRow: {
     flexDirection: "row",
@@ -455,24 +455,24 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   accountName: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 13,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   statusConnected: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11,
-    color: novaColors.success,
+    color: weResumeColors.success,
   },
   statusWarning: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 11,
-    color: novaColors.danger,
+    color: weResumeColors.danger,
   },
   accentAction: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 11.5,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
     paddingTop: 2,
   },
   modalBackdrop: {
@@ -481,7 +481,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalCard: {
-    backgroundColor: novaColors.surface,
+    backgroundColor: weResumeColors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
@@ -489,13 +489,13 @@ const styles = StyleSheet.create({
     maxHeight: "85%",
   },
   dimItem: {
-    borderBottomColor: novaColors.borderSubtle,
+    borderBottomColor: weResumeColors.borderSubtle,
     borderBottomWidth: 1,
     paddingBottom: 8,
     gap: 2,
   },
   missingBox: {
-    backgroundColor: novaColors.surfaceSoftTint,
+    backgroundColor: weResumeColors.surfaceSoftTint,
     borderRadius: 12,
     padding: 12,
     gap: 4,

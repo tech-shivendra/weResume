@@ -44,7 +44,7 @@ vi.mock("../stores/authStore", () => ({
   },
 }));
 
-import { ApiError, novaApi, REMOTE_COLD_START_TIMEOUT_MS, resetApiAvailabilityCache } from "../services/apiClient";
+import { ApiError, weResumeApi, REMOTE_COLD_START_TIMEOUT_MS, resetApiAvailabilityCache } from "../services/apiClient";
 import { runGuardedUiAction } from "./uiError";
 
 describe("Issue 1 — ATS PDF Upload API Resilience", () => {
@@ -65,9 +65,9 @@ describe("Issue 1 — ATS PDF Upload API Resilience", () => {
     vi.restoreAllMocks();
   });
 
-  it("uses shared novaApi.analyzeAtsPdf in ats.tsx without raw fetch or direct resp.json()", () => {
+  it("uses shared weResumeApi.analyzeAtsPdf in ats.tsx without raw fetch or direct resp.json()", () => {
     const atsSrc = fs.readFileSync(path.resolve(__dirname, "../../app/ats.tsx"), "utf8");
-    expect(atsSrc).toContain("novaApi.analyzeAtsPdf");
+    expect(atsSrc).toContain("weResumeApi.analyzeAtsPdf");
     expect(atsSrc).not.toMatch(/\bfetch\s*\(/);
     expect(atsSrc).not.toContain("resp.json()");
   });
@@ -81,7 +81,7 @@ describe("Issue 1 — ATS PDF Upload API Resilience", () => {
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const result = await novaApi.analyzeAtsPdf({
+    const result = await weResumeApi.analyzeAtsPdf({
       fileUri: "file:///tmp/resume.pdf",
       fileName: "resume.pdf",
       mimeType: "application/pdf",
@@ -119,7 +119,7 @@ describe("Issue 1 — ATS PDF Upload API Resilience", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const pending = expect(
-      novaApi.analyzeAtsPdf({
+      weResumeApi.analyzeAtsPdf({
         fileUri: "file:///tmp/resume.pdf",
         fileName: "resume.pdf",
         jobDescription: "TypeScript Node.js PostgreSQL REST APIs",
@@ -154,7 +154,7 @@ describe("Issue 1 — ATS PDF Upload API Resilience", () => {
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const result = await novaApi.analyzeAtsPdf({
+    const result = await weResumeApi.analyzeAtsPdf({
       fileUri: "file:///tmp/resume.pdf",
       fileName: "resume.pdf",
       jobDescription: "TypeScript Node.js PostgreSQL REST APIs",
@@ -170,7 +170,7 @@ describe("Issue 1 — ATS PDF Upload API Resilience", () => {
     ) as unknown as typeof fetch;
 
     await expect(
-      novaApi.analyzeAtsPdf({
+      weResumeApi.analyzeAtsPdf({
         fileUri: "file:///tmp/resume.pdf",
         fileName: "resume.pdf",
         jobDescription: "TypeScript Node.js PostgreSQL REST APIs",
@@ -183,7 +183,7 @@ describe("Issue 1 — ATS PDF Upload API Resilience", () => {
 
     globalThis.fetch = vi.fn(async () => new Response("{broken-json", { status: 200 })) as unknown as typeof fetch;
     await expect(
-      novaApi.analyzeAtsPdf({
+      weResumeApi.analyzeAtsPdf({
         fileUri: "file:///tmp/resume.pdf",
         fileName: "resume.pdf",
         jobDescription: "TypeScript Node.js PostgreSQL REST APIs",
@@ -195,7 +195,7 @@ describe("Issue 1 — ATS PDF Upload API Resilience", () => {
 
     globalThis.fetch = vi.fn(async () => new Response("", { status: 503 })) as unknown as typeof fetch;
     await expect(
-      novaApi.analyzeAtsPdf({
+      weResumeApi.analyzeAtsPdf({
         fileUri: "file:///tmp/resume.pdf",
         fileName: "resume.pdf",
         jobDescription: "TypeScript Node.js PostgreSQL REST APIs",

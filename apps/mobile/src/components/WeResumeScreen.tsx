@@ -22,9 +22,9 @@ import {
   resolveKeyboardAvoidingBehavior,
   resolveKeyboardScrollDelta,
 } from "../lib/keyboardAvoidance";
-import { novaColors, novaSpacing } from "../theme/tokens";
+import { weResumeColors, weResumeSpacing } from "../theme/tokens";
 
-interface NovaScreenProps {
+interface WeResumeScreenProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   scroll?: boolean;
@@ -35,14 +35,14 @@ interface NovaScreenProps {
   safeAreaBottom?: boolean;
 }
 
-export function resolveNovaSafeAreaEdges(
+export function resolveWeResumeSafeAreaEdges(
   hasFooter: boolean,
   safeAreaBottom = false,
 ): ("top" | "left" | "right" | "bottom")[] {
   return hasFooter || safeAreaBottom ? ["top", "left", "right", "bottom"] : ["top", "left", "right"];
 }
 
-export function NovaScreen({
+export function WeResumeScreen({
   children,
   footer,
   scroll = true,
@@ -51,7 +51,7 @@ export function NovaScreen({
   contentStyle,
   bottomPadding = 28,
   safeAreaBottom = false,
-}: NovaScreenProps) {
+}: WeResumeScreenProps) {
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollOffsetRef = useRef(0);
@@ -166,7 +166,7 @@ export function NovaScreen({
           resizeMode="cover"
         />
       </View>
-      <SafeAreaView style={styles.safeArea} edges={resolveNovaSafeAreaEdges(Boolean(footer), safeAreaBottom)}>
+      <SafeAreaView style={styles.safeArea} edges={resolveWeResumeSafeAreaEdges(Boolean(footer), safeAreaBottom)}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={resolveKeyboardAvoidingBehavior(Platform.OS)}
@@ -196,7 +196,7 @@ export function NovaScreen({
                     <RefreshControl
                       refreshing={refreshing}
                       onRefresh={onRefresh}
-                      tintColor={novaColors.accent}
+                      tintColor={weResumeColors.accent}
                     />
                   ) : undefined
                 }
@@ -217,7 +217,7 @@ export function NovaScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: novaColors.background,
+    backgroundColor: weResumeColors.background,
   },
   ambientBg: {
     position: "absolute",
@@ -238,21 +238,21 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: novaSpacing.screenHorizontal,
-    paddingTop: novaSpacing.screenTop,
-    gap: novaSpacing.sectionGap,
+    paddingHorizontal: weResumeSpacing.screenHorizontal,
+    paddingTop: weResumeSpacing.screenTop,
+    gap: weResumeSpacing.sectionGap,
   },
   nonScrollContent: {
-    paddingHorizontal: novaSpacing.screenHorizontal,
-    paddingTop: novaSpacing.screenTop,
+    paddingHorizontal: weResumeSpacing.screenHorizontal,
+    paddingTop: weResumeSpacing.screenTop,
   },
   footerBar: {
-    paddingHorizontal: novaSpacing.screenHorizontal,
+    paddingHorizontal: weResumeSpacing.screenHorizontal,
     paddingTop: 12,
     paddingBottom: 14,
     gap: 8,
-    backgroundColor: novaColors.surface,
+    backgroundColor: weResumeColors.surface,
     borderTopWidth: 1,
-    borderTopColor: novaColors.border,
+    borderTopColor: weResumeColors.border,
   },
 });

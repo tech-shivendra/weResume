@@ -8,7 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { novaColors, novaFonts, novaRadii, platformBrandColors } from "../theme/tokens";
+import { weResumeColors, weResumeFonts, weResumeRadii, platformBrandColors } from "../theme/tokens";
 
 export function PrimaryButton({
   title,
@@ -37,7 +37,7 @@ export function PrimaryButton({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={novaColors.white} size="small" />
+        <ActivityIndicator color={weResumeColors.white} size="small" />
       ) : (
         <Text style={styles.primaryLabel}>{title}</Text>
       )}
@@ -72,7 +72,7 @@ export function SecondaryButton({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={novaColors.textPrimary} size="small" />
+        <ActivityIndicator color={weResumeColors.textPrimary} size="small" />
       ) : (
         <Text style={styles.secondaryLabel}>{title}</Text>
       )}
@@ -105,8 +105,8 @@ export function FilterPill({
 
 export function PlatformMark({ provider, size = 36 }: { provider: string; size?: number }) {
   const brand = platformBrandColors[provider] ?? {
-    bg: novaColors.surfaceRaised,
-    fg: novaColors.textPrimary,
+    bg: weResumeColors.surfaceRaised,
+    fg: weResumeColors.textPrimary,
     code: provider.slice(0, 2).toUpperCase(),
   };
 
@@ -136,59 +136,59 @@ export function PlatformMark({ provider, size = 36 }: { provider: string; size?:
 
 const styles = StyleSheet.create({
   primaryBtn: {
-    backgroundColor: novaColors.accent,
+    backgroundColor: weResumeColors.accent,
     height: 50,
-    borderRadius: novaRadii.buttonPrimary,
+    borderRadius: weResumeRadii.buttonPrimary,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 18,
   },
   primaryLabel: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 14,
-    color: novaColors.white,
+    color: weResumeColors.white,
   },
   secondaryBtn: {
-    backgroundColor: novaColors.surfaceRaised,
+    backgroundColor: weResumeColors.surfaceRaised,
     height: 40,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
     alignSelf: "flex-start",
   },
   secondaryLabel: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 12,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   pill: {
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: novaRadii.pill,
+    borderRadius: weResumeRadii.pill,
   },
   pillActive: {
-    backgroundColor: novaColors.accent,
+    backgroundColor: weResumeColors.accent,
   },
   pillInactive: {
-    backgroundColor: novaColors.surfaceRaised,
+    backgroundColor: weResumeColors.surfaceRaised,
   },
   pillText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11,
   },
   pillTextActive: {
-    color: novaColors.white,
+    color: weResumeColors.white,
   },
   pillTextInactive: {
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   platformMark: {
     alignItems: "center",
     justifyContent: "center",
   },
   platformMarkText: {
-    fontFamily: novaFonts.bold,
+    fontFamily: weResumeFonts.bold,
   },
   pressed: {
     opacity: 0.85,

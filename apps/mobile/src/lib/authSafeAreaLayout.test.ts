@@ -6,21 +6,21 @@ const mobileRoot = path.resolve(__dirname, "../..");
 
 describe("Issue 3 — Email Auth Safe-Area & Navigation-Bar Layout", () => {
   it("enables bottom safe-area edges on auth screens via SafeAreaView without hardcoded pixel offsets", () => {
-    const novaScreenSrc = fs.readFileSync(path.join(mobileRoot, "src/components/NovaScreen.tsx"), "utf8");
+    const weResumeScreenSrc = fs.readFileSync(path.join(mobileRoot, "src/components/WeResumeScreen.tsx"), "utf8");
     const signInSrc = fs.readFileSync(path.join(mobileRoot, "app/(auth)/sign-in.tsx"), "utf8");
     const welcomeSrc = fs.readFileSync(path.join(mobileRoot, "app/(auth)/welcome.tsx"), "utf8");
 
-    expect(novaScreenSrc).toContain("resolveNovaSafeAreaEdges");
-    expect(novaScreenSrc).toContain('["top", "left", "right", "bottom"]');
-    expect(novaScreenSrc).toContain('keyboardShouldPersistTaps="handled"');
-    expect(novaScreenSrc).not.toContain("2196");
-    expect(novaScreenSrc).not.toContain("2340");
+    expect(weResumeScreenSrc).toContain("resolveWeResumeSafeAreaEdges");
+    expect(weResumeScreenSrc).toContain('["top", "left", "right", "bottom"]');
+    expect(weResumeScreenSrc).toContain('keyboardShouldPersistTaps="handled"');
+    expect(weResumeScreenSrc).not.toContain("2196");
+    expect(weResumeScreenSrc).not.toContain("2340");
 
-    expect(signInSrc).toContain("<NovaScreen safeAreaBottom>");
-    expect(welcomeSrc).toContain("<NovaScreen safeAreaBottom>");
+    expect(signInSrc).toContain("<WeResumeScreen safeAreaBottom>");
+    expect(welcomeSrc).toContain("<WeResumeScreen safeAreaBottom>");
     expect(signInSrc).not.toContain("2196");
-    expect(novaScreenSrc).not.toContain("ImageBackground");
-    expect(novaScreenSrc).toContain('pointerEvents="none"');
+    expect(weResumeScreenSrc).not.toContain("ImageBackground");
+    expect(weResumeScreenSrc).toContain('pointerEvents="none"');
   });
 
   it("keeps Email auth form compact above bottom controls and preserves API Server, Back, ScrollView, and keyboard support", () => {

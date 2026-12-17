@@ -4,13 +4,13 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { FilterPill, PrimaryButton } from "../src/components/NovaButtons";
-import { NovaCard, NovaEyebrow } from "../src/components/NovaCard";
-import { NovaScreen } from "../src/components/NovaScreen";
+import { FilterPill, PrimaryButton } from "../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeEyebrow } from "../src/components/WeResumeCard";
+import { WeResumeScreen } from "../src/components/WeResumeScreen";
 import { promptDeleteResume } from "../src/lib/resumeActions";
 import { runGuardedUiAction } from "../src/lib/uiError";
-import { novaApi } from "../src/services/apiClient";
-import { novaColors, novaFonts } from "../src/theme/tokens";
+import { weResumeApi } from "../src/services/apiClient";
+import { weResumeColors, weResumeFonts } from "../src/theme/tokens";
 
 function buildPrintableHtml(content: Record<string, any>): string {
   const esc = (v: unknown) =>
@@ -88,14 +88,14 @@ export default function ResumePreviewScreen() {
 
   const resumesQuery = useQuery({
     queryKey: ["resumes"],
-    queryFn: novaApi.getResumes,
+    queryFn: weResumeApi.getResumes,
   });
 
   const resumeId = params.resumeId || resumesQuery.data?.resumes?.[0]?.id;
 
   const detailQuery = useQuery({
     queryKey: ["resume-detail", resumeId],
-    queryFn: () => novaApi.getResumeDetail(resumeId!),
+    queryFn: () => weResumeApi.getResumeDetail(resumeId!),
     enabled: Boolean(resumeId),
   });
 
@@ -132,7 +132,7 @@ export default function ResumePreviewScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not approve this resume suggestion right now.",
       action: async () => {
-        await novaApi.resolveSuggestion(resume.id, suggestionId, { action: "accept" });
+        await weResumeApi.resolveSuggestion(resume.id, suggestionId, { action: "accept" });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["resume-detail", resume.id] }),
           queryClient.invalidateQueries({ queryKey: ["resumes"] }),
@@ -143,30 +143,30 @@ export default function ResumePreviewScreen() {
 
   if (resumesQuery.isLoading || detailQuery.isLoading) {
     return (
-      <NovaScreen scroll={false} contentStyle={styles.center}>
-        <ActivityIndicator color={novaColors.accent} size="large" />
-      </NovaScreen>
+      <WeResumeScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={weResumeColors.accent} size="large" />
+      </WeResumeScreen>
     );
   }
 
   if (!resume || !activeVersion) {
     return (
-      <NovaScreen>
+      <WeResumeScreen>
         <Pressable onPress={() => router.back()}>
           <Text style={styles.accentLink}>‹  Back</Text>
         </Pressable>
-        <NovaCard>
+        <WeResumeCard>
           <Text style={styles.docName}>No resume created yet</Text>
           <Text style={styles.docBody}>Generate a resume from the Resume tab first.</Text>
-        </NovaCard>
-      </NovaScreen>
+        </WeResumeCard>
+      </WeResumeScreen>
     );
   }
 
   const c = activeVersion.content as Record<string, any>;
 
   return (
-    <NovaScreen>
+    <WeResumeScreen>
       <Pressable onPress={() => router.back()}>
         <Text style={styles.accentLink}>‹  Back</Text>
       </Pressable>
@@ -186,7 +186,7 @@ export default function ResumePreviewScreen() {
                 lockRef: deleteLockRef,
                 setBusy: setDeleting,
                 setError: setActionError,
-                deleteResume: novaApi.deleteResume,
+                deleteResume: weResumeApi.deleteResume,
                 alertFn: Alert.alert,
                 onDeleted: async () => {
                   await Promise.all([
@@ -234,7 +234,7 @@ export default function ResumePreviewScreen() {
       ) : null}
 
       {/* Resume Document Card matching Figma 3:74 */}
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.docName}>{(c.header?.fullName || "WeResume Candidate").toUpperCase()}</Text>
         <Text style={styles.docRole}>{c.header?.headline || activeVersion.targetRole}</Text>
         <Text style={styles.docMeta}>
@@ -296,11 +296,11 @@ export default function ResumePreviewScreen() {
             ))}
           </>
         ) : null}
-      </NovaCard>
+      </WeResumeCard>
 
       {suggestions.length > 0 ? (
-        <NovaCard>
-          <NovaEyebrow>PENDING APPROVAL</NovaEyebrow>
+        <WeResumeCard>
+          <WeResumeEyebrow>PENDING APPROVAL</WeResumeEyebrow>
           <Text style={styles.docItemTitle}>{suggestions[0]!.title}</Text>
           <Text style={styles.docBody}>
             Evidence: {suggestions[0]!.sourceLabel}
@@ -312,9 +312,9 @@ export default function ResumePreviewScreen() {
             loading={approvingSuggestion}
             disabled={approvingSuggestion}
           />
-        </NovaCard>
+        </WeResumeCard>
       ) : null}
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
@@ -341,31 +341,31 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   deleteBtn: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12,
-    color: novaColors.danger,
+    color: weResumeColors.danger,
   },
   pageTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 23,
     lineHeight: 28,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
     flexShrink: 1,
   },
   pdfBtn: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 12,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   subtitle: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   accentLink: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   versionRow: {
     flexDirection: "row",
@@ -373,48 +373,48 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   docName: {
-    fontFamily: novaFonts.bold,
+    fontFamily: weResumeFonts.bold,
     fontSize: 19,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   docRole: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 11.5,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   docMeta: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 9.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   divider: {
     height: 1,
-    backgroundColor: novaColors.border,
+    backgroundColor: weResumeColors.border,
     marginVertical: 4,
   },
   docHeading: {
-    fontFamily: novaFonts.bold,
+    fontFamily: weResumeFonts.bold,
     fontSize: 10,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
     marginTop: 4,
   },
   itemBlock: {
     gap: 2,
   },
   docItemTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 11.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   docBody: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 10,
     lineHeight: 15,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   errorText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11.5,
-    color: novaColors.danger,
+    color: weResumeColors.danger,
   },
 });

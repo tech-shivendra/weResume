@@ -83,26 +83,26 @@ vi.mock("react-native", () => ({
 }));
 
 vi.mock("../../src/components/ApiServerModal", () => ({ ApiServerModal: "ApiServerModal" }));
-vi.mock("../../src/components/NovaButtons", () => ({
+vi.mock("../../src/components/WeResumeButtons", () => ({
   PlatformMark: "PlatformMark",
   SecondaryButton: "SecondaryButton",
 }));
-vi.mock("../../src/components/NovaCard", () => ({ NovaCard: "NovaCard", NovaEyebrow: "NovaEyebrow" }));
-vi.mock("../../src/components/NovaScreen", () => ({
-  NovaScreen: (props: { onRefresh?: () => void }) => {
+vi.mock("../../src/components/WeResumeCard", () => ({ WeResumeCard: "WeResumeCard", WeResumeEyebrow: "WeResumeEyebrow" }));
+vi.mock("../../src/components/WeResumeScreen", () => ({
+  WeResumeScreen: (props: { onRefresh?: () => void }) => {
     if (props?.onRefresh) {
       capturedProps.onRefresh = props.onRefresh;
     }
-    return "NovaScreen";
+    return "WeResumeScreen";
   },
 }));
 vi.mock("../../src/theme/tokens", () => ({
-  novaColors: { accent: "#000", surface: "#fff", textPrimary: "#000", textSecondary: "#666" },
-  novaFonts: { regular: "Poppins", medium: "Poppins", semiBold: "Poppins", bold: "Poppins" },
-  novaRadii: { card: 16, buttonSecondary: 12 },
+  weResumeColors: { accent: "#000", surface: "#fff", textPrimary: "#000", textSecondary: "#666" },
+  weResumeFonts: { regular: "Poppins", medium: "Poppins", semiBold: "Poppins", bold: "Poppins" },
+  weResumeRadii: { card: 16, buttonSecondary: 12 },
 }));
 vi.mock("../../src/services/apiClient", () => ({
-  novaApi: {
+  weResumeApi: {
     getDashboard: mockGetDashboard,
     syncAllAccounts: mockSyncAllAccounts,
   },
@@ -253,7 +253,7 @@ describe("Stage 8C-1 Phase J2-B — Home Startup & Pull-to-Refresh Sync Isolatio
   it("preserves explicit user-initiated sync action inside Integrations", () => {
     const integrationsSrc = fs.readFileSync(path.join(mobileRoot, "app/integrations.tsx"), "utf8");
     expect(integrationsSrc).toContain("async function handleSyncAll()");
-    expect(integrationsSrc).toContain("await novaApi.syncAllAccounts()");
+    expect(integrationsSrc).toContain("await weResumeApi.syncAllAccounts()");
     expect(integrationsSrc).toContain("Sync all connected live profiles");
   });
 });

@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
-import { novaColors } from "../theme/tokens";
+import { weResumeColors } from "../theme/tokens";
 
 /**
  * Vector hub illustration derived directly from Figma node `8:78` ("Connected apps illustration").
@@ -31,8 +31,8 @@ export function IntegrationsHubIllustration() {
         <Circle cx={163} cy={75} r={25} fill="url(#weResumeOrb)" />
 
         {/* 6 surrounding capability tiles matching Figma 8:93 .. 8:130 */}
-        <Rect x={45} y={11} width={40} height={38} rx={11} fill={novaColors.surface} stroke={novaColors.border} />
-        <SvgText x={65} y={34} textAnchor="middle" fill={novaColors.textPrimary} fontSize={12} fontWeight="700">
+        <Rect x={45} y={11} width={40} height={38} rx={11} fill={weResumeColors.surface} stroke={weResumeColors.border} />
+        <SvgText x={65} y={34} textAnchor="middle" fill={weResumeColors.textPrimary} fontSize={12} fontWeight="700">
           {"</>"}
         </SvgText>
 
@@ -51,7 +51,7 @@ export function IntegrationsHubIllustration() {
           {"APP"}
         </SvgText>
 
-        <Rect x={268} y={58} width={40} height={38} rx={11} fill={novaColors.surface} stroke={novaColors.border} />
+        <Rect x={268} y={58} width={40} height={38} rx={11} fill={weResumeColors.surface} stroke={weResumeColors.border} />
         <SvgText x={288} y={81} textAnchor="middle" fill="#7c5651" fontSize={11} fontWeight="700">
           {"NET"}
         </SvgText>

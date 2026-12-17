@@ -25,9 +25,9 @@ import {
   refreshSupabaseSessionSafely,
   verifySupabaseUserToken,
 } from "../src/lib/supabase";
-import { novaApi } from "../src/services/apiClient";
+import { weResumeApi } from "../src/services/apiClient";
 import { useAuthStore } from "../src/stores/authStore";
-import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../src/theme/tokens";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -133,7 +133,7 @@ function AuthRouterGate() {
           await s.setSession(token, s.user, nextRefresh !== undefined ? nextRefresh : s.refreshToken);
         },
         clearSession: () => useAuthStore.getState().clearSession(),
-        fetchMe: () => novaApi.getMe(),
+        fetchMe: () => weResumeApi.getMe(),
         verifySupabaseUser: (token) => verifySupabaseUserToken(token),
         refreshSupabaseSession: (token) => refreshSupabaseSessionSafely(token),
         loadSupabaseProfile: (token, userId) =>
@@ -224,7 +224,7 @@ export default function RootLayout() {
     return (
       <View style={styles.loader}>
         <Text style={styles.recoveryBrand}>WeResume</Text>
-        <ActivityIndicator color={novaColors.accent} size="large" style={{ marginTop: 18 }} />
+        <ActivityIndicator color={weResumeColors.accent} size="large" style={{ marginTop: 18 }} />
       </View>
     );
   }
@@ -234,7 +234,7 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <StatusBar style="dark" />
         <View style={styles.root}>
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: novaColors.background } }}>
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: weResumeColors.background } }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="(auth)" />
             <Stack.Screen name="auth/callback" />
@@ -256,17 +256,17 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: novaColors.background,
+    backgroundColor: weResumeColors.background,
   },
   loader: {
     flex: 1,
-    backgroundColor: novaColors.background,
+    backgroundColor: weResumeColors.background,
     alignItems: "center",
     justifyContent: "center",
   },
   recoveryOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: novaColors.background,
+    backgroundColor: weResumeColors.background,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
@@ -275,51 +275,51 @@ const styles = StyleSheet.create({
   recoveryCard: {
     width: "100%",
     maxWidth: 380,
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surface,
+    borderRadius: weResumeRadii.card,
     borderWidth: 1,
-    borderColor: novaColors.border,
+    borderColor: weResumeColors.border,
     padding: 24,
     gap: 12,
     alignItems: "center",
   },
   recoveryBrand: {
-    fontFamily: novaFonts.bold,
+    fontFamily: weResumeFonts.bold,
     fontSize: 22,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   recoveryTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 18,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
     textAlign: "center",
   },
   recoveryBody: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
-    color: novaColors.textMuted,
+    color: weResumeColors.textMuted,
     textAlign: "center",
     lineHeight: 19,
   },
   retryButton: {
     width: "100%",
-    backgroundColor: novaColors.accent,
-    borderRadius: novaRadii.buttonPrimary,
+    backgroundColor: weResumeColors.accent,
+    borderRadius: weResumeRadii.buttonPrimary,
     paddingVertical: 13,
     alignItems: "center",
     marginTop: 4,
   },
   retryButtonText: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 15,
-    color: novaColors.white,
+    color: weResumeColors.white,
   },
   signOutButton: {
     paddingVertical: 10,
   },
   signOutButtonText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 13,
-    color: novaColors.textMuted,
+    color: weResumeColors.textMuted,
   },
 });

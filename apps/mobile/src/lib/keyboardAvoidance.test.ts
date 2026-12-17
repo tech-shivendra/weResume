@@ -16,14 +16,14 @@ describe("Stage 7D — Android Keyboard Avoidance & Email Auth Form Accessibilit
     expect(resolveKeyboardAvoidingBehavior("android")).toBe("padding");
     expect(resolveKeyboardAvoidingBehavior("web")).toBeUndefined();
 
-    const novaScreenSrc = fs.readFileSync(path.join(mobileRoot, "src/components/NovaScreen.tsx"), "utf8");
-    expect(novaScreenSrc).toContain("resolveKeyboardAvoidingBehavior(Platform.OS)");
-    expect(novaScreenSrc).toContain("resolveAndroidFallbackKeyboardPadding");
-    expect(novaScreenSrc).toContain("resolveKeyboardScrollDelta");
-    expect(novaScreenSrc).toContain('keyboardShouldPersistTaps="handled"');
-    expect(novaScreenSrc).toContain("resolveNovaSafeAreaEdges(Boolean(footer), safeAreaBottom)");
-    expect(novaScreenSrc).not.toContain("2196");
-    expect(novaScreenSrc).not.toContain("2340");
+    const weResumeScreenSrc = fs.readFileSync(path.join(mobileRoot, "src/components/WeResumeScreen.tsx"), "utf8");
+    expect(weResumeScreenSrc).toContain("resolveKeyboardAvoidingBehavior(Platform.OS)");
+    expect(weResumeScreenSrc).toContain("resolveAndroidFallbackKeyboardPadding");
+    expect(weResumeScreenSrc).toContain("resolveKeyboardScrollDelta");
+    expect(weResumeScreenSrc).toContain('keyboardShouldPersistTaps="handled"');
+    expect(weResumeScreenSrc).toContain("resolveWeResumeSafeAreaEdges(Boolean(footer), safeAreaBottom)");
+    expect(weResumeScreenSrc).not.toContain("2196");
+    expect(weResumeScreenSrc).not.toContain("2340");
   });
 
   it("applies fallback IME padding only on Android when edge-to-edge prevents resize and screenY reports no overlap", () => {
@@ -113,7 +113,7 @@ describe("Stage 7D — Android Keyboard Avoidance & Email Auth Form Accessibilit
   it("preserves Email sign-in structure, validation, and bottom safe-area usage without modifying auth logic", () => {
     const signInSrc = fs.readFileSync(path.join(mobileRoot, "app/(auth)/sign-in.tsx"), "utf8");
 
-    expect(signInSrc).toContain("<NovaScreen safeAreaBottom>");
+    expect(signInSrc).toContain("<WeResumeScreen safeAreaBottom>");
     expect(signInSrc).toContain('placeholder="you@example.com"');
     expect(signInSrc).toContain('title="Send verification code"');
     expect(signInSrc).toContain('Enter a valid email address.');

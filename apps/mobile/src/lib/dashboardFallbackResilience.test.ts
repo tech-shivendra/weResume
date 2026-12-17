@@ -36,7 +36,7 @@ vi.mock("../stores/authStore", () => ({
   },
 }));
 
-import { novaApi } from "../services/apiClient";
+import { weResumeApi } from "../services/apiClient";
 import { mergeDashboardWithFallbackGuard } from "./dashboardCacheSync";
 
 describe("Stage 8C-1 Phase G — API Timeout & Fallback Resilience", () => {
@@ -82,7 +82,7 @@ describe("Stage 8C-1 Phase G — API Timeout & Fallback Resilience", () => {
       },
     });
 
-    const fallbackRes = await novaApi.getDashboard();
+    const fallbackRes = await weResumeApi.getDashboard();
     expect(mockFallback).toHaveBeenCalledWith("/dashboard", {});
     const guarded = mergeDashboardWithFallbackGuard(cachedPrimary, fallbackRes);
     expect(guarded.snapshot.githubRepositories).toBe(45);
@@ -92,7 +92,7 @@ describe("Stage 8C-1 Phase G — API Timeout & Fallback Resilience", () => {
     mockFallback.mockRejectedValueOnce(
       new CloudBackendError("Unavailable", 503, "Partial cloud read failed", "FALLBACK_INCOMPLETE"),
     );
-    await expect(novaApi.getDashboard()).rejects.toMatchObject({
+    await expect(weResumeApi.getDashboard()).rejects.toMatchObject({
       status: 503,
       code: "FALLBACK_INCOMPLETE",
     });
@@ -102,7 +102,7 @@ describe("Stage 8C-1 Phase G — API Timeout & Fallback Resilience", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Network request failed")));
     mockFallback.mockRejectedValueOnce(new TypeError("Supabase network unreachable"));
 
-    await expect(novaApi.getDashboard()).rejects.toMatchObject({
+    await expect(weResumeApi.getDashboard()).rejects.toMatchObject({
       status: 503,
       message: "Supabase network unreachable",
     });

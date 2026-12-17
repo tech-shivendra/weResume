@@ -2,16 +2,16 @@ import { useRouter } from "expo-router";
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { figmaImages } from "../../src/assets/figmaAssets";
-import { PrimaryButton } from "../../src/components/NovaButtons";
-import { NovaCard } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { PrimaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 export default function WelcomeScreen() {
   const router = useRouter();
 
   return (
-    <NovaScreen safeAreaBottom>
+    <WeResumeScreen safeAreaBottom>
       <View style={styles.brandBlock}>
         <Image source={figmaImages.weResumeLogo} style={styles.brandLogo} resizeMode="contain" />
         <Text style={styles.heroTitle}>Your career.{"\n"}In focus.</Text>
@@ -27,12 +27,12 @@ export default function WelcomeScreen() {
         <Text style={styles.visualLine}>MOVE FORWARD</Text>
       </View>
 
-      <NovaCard>
+      <WeResumeCard>
         <Text style={styles.cardTitle}>Your work, finally connected.</Text>
         <Text style={styles.cardBody}>
           Bring coding profiles, projects and experience together. Turn them into a career story that keeps getting better.
         </Text>
-      </NovaCard>
+      </WeResumeCard>
 
       <PrimaryButton
         title="Continue"
@@ -48,7 +48,7 @@ export default function WelcomeScreen() {
           Continue with LinkedIn  ·  Other sign-in options
         </Text>
       </Pressable>
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
@@ -63,20 +63,20 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   heroTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 34,
     lineHeight: 40,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   heroSubtitle: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   heroVisual: {
-    backgroundColor: novaColors.surfaceRaised,
-    borderRadius: novaRadii.heroPanel,
+    backgroundColor: weResumeColors.surfaceRaised,
+    borderRadius: weResumeRadii.heroPanel,
     height: 188,
     padding: 18,
     alignItems: "center",
@@ -84,36 +84,36 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   visualEyebrow: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 10,
     letterSpacing: 1,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
     marginBottom: 4,
   },
   visualLine: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 17,
     letterSpacing: 0.8,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   cardTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 17,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   cardBody: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
     lineHeight: 19,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   footerLinkWrap: {
     alignItems: "center",
     paddingVertical: 4,
   },
   footerLink: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
 });

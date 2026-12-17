@@ -3,13 +3,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
-import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeEyebrow, WeResumeHeadline, WeResumeSubtitle } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import { promptDeleteResume } from "../../src/lib/resumeActions";
 import { runGuardedUiAction } from "../../src/lib/uiError";
-import { ApiError, novaApi } from "../../src/services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { ApiError, weResumeApi } from "../../src/services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 export default function ResumeBuilderScreen() {
   const router = useRouter();
@@ -31,12 +31,12 @@ export default function ResumeBuilderScreen() {
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["resumes"],
-    queryFn: novaApi.getResumes,
+    queryFn: weResumeApi.getResumes,
   });
 
   const { data: atsData } = useQuery({
     queryKey: ["ats-history"],
-    queryFn: novaApi.getAtsHistory,
+    queryFn: weResumeApi.getAtsHistory,
   });
 
   const resume = data?.resumes?.[0] ?? null;
@@ -57,7 +57,7 @@ export default function ResumeBuilderScreen() {
     setErrorMsg(null);
     setSyncNotice(null);
     try {
-      const res = await novaApi.syncAndBuildResume(
+      const res = await weResumeApi.syncAndBuildResume(
         selectedRole ? { targetRole: selectedRole, title: `${selectedRole} Resume` } : undefined,
       );
       await refreshAll();
@@ -78,7 +78,7 @@ export default function ResumeBuilderScreen() {
     setSyncNotice(null);
     try {
       const nextRole = selectedRole || resume.targetRole;
-      const res = await novaApi.syncAndBuildResume({
+      const res = await weResumeApi.syncAndBuildResume({
         title: `${nextRole} Resume`,
         targetRole: nextRole,
       });
@@ -101,7 +101,7 @@ export default function ResumeBuilderScreen() {
     try {
       const nextContent = structuredClone(activeVersion.content);
       nextContent.summary = summaryDraft.trim();
-      await novaApi.createResumeVersion(resume.id, {
+      await weResumeApi.createResumeVersion(resume.id, {
         changeSummary: changeNote.trim() || "Edited professional summary",
         content: nextContent,
         approvalState: "approved",
@@ -124,7 +124,7 @@ export default function ResumeBuilderScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not apply resume suggestion right now.",
       action: async () => {
-        await novaApi.resolveSuggestion(resume.id, suggestionId, { action });
+        await weResumeApi.resolveSuggestion(resume.id, suggestionId, { action });
         await refreshAll();
       },
       onSuccess: () => {
@@ -143,7 +143,7 @@ export default function ResumeBuilderScreen() {
     setErrorMsg(null);
     try {
       if (addItemType === "experience") {
-        await novaApi.addExperience({
+        await weResumeApi.addExperience({
           title: field1.trim(),
           company: field2.trim() || "Organization",
           startDate: "2025-01",
@@ -151,7 +151,7 @@ export default function ResumeBuilderScreen() {
           description: field3.trim() || "Delivered key engineering tasks.",
         });
       } else if (addItemType === "project") {
-        await novaApi.addProject({
+        await weResumeApi.addProject({
           title: field1.trim(),
           description: field2.trim() || "Built end-to-end application.",
           techStack: field3
@@ -160,20 +160,20 @@ export default function ResumeBuilderScreen() {
             .filter(Boolean),
         });
       } else if (addItemType === "education") {
-        await novaApi.addEducation({
+        await weResumeApi.addEducation({
           institution: field1.trim(),
           degree: field2.trim() || "B.Tech",
           fieldOfStudy: field3.trim() || "Computer Science",
         });
       } else if (addItemType === "skill") {
-        await novaApi.addSkill({
+        await weResumeApi.addSkill({
           name: field1.trim(),
           level: "developing",
         });
       }
 
       if (resume) {
-        await novaApi.generateResume({ title: resume.title, targetRole: resume.targetRole });
+        await weResumeApi.generateResume({ title: resume.title, targetRole: resume.targetRole });
       }
       await refreshAll();
       setAddItemType(null);
@@ -189,30 +189,30 @@ export default function ResumeBuilderScreen() {
 
   if (isLoading) {
     return (
-      <NovaScreen scroll={false} contentStyle={styles.center}>
-        <ActivityIndicator color={novaColors.accent} size="large" />
-      </NovaScreen>
+      <WeResumeScreen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={weResumeColors.accent} size="large" />
+      </WeResumeScreen>
     );
   }
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
-      <NovaHeadline>Your resume</NovaHeadline>
-      <NovaSubtitle>A living document built from your verified experience.</NovaSubtitle>
+    <WeResumeScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+      <WeResumeHeadline>Your resume</WeResumeHeadline>
+      <WeResumeSubtitle>A living document built from your verified experience.</WeResumeSubtitle>
 
       {!resume || !activeVersion ? (
-        <NovaCard>
-          <NovaEyebrow>LIVING RESUME</NovaEyebrow>
+        <WeResumeCard>
+          <WeResumeEyebrow>LIVING RESUME</WeResumeEyebrow>
           <Text style={styles.cardTitle}>Create your first evidence-backed resume</Text>
           <Text style={styles.mutedText}>
             Works even with a partial profile. Every claim keeps provenance to your synced or entered records.
           </Text>
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
           <PrimaryButton title="Sync profiles & build resume" onPress={handleGenerateResume} loading={busy} />
-        </NovaCard>
+        </WeResumeCard>
       ) : (
         <>
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.atsNumber}>
               {latestAts ? latestAts.overallScore : "—"}
             </Text>
@@ -258,7 +258,7 @@ export default function ResumeBuilderScreen() {
                     lockRef: deleteLockRef,
                     setBusy: setDeleting,
                     setError: setErrorMsg,
-                    deleteResume: novaApi.deleteResume,
+                    deleteResume: weResumeApi.deleteResume,
                     alertFn: Alert.alert,
                     onDeleted: async () => {
                       setSyncNotice("Resume deleted.");
@@ -268,9 +268,9 @@ export default function ResumeBuilderScreen() {
                 }
               />
             </View>
-          </NovaCard>
+          </WeResumeCard>
 
-          <NovaCard>
+          <WeResumeCard>
             <View style={styles.rowBetween}>
               <Text style={styles.cardTitle}>Professional summary</Text>
               <Pressable
@@ -318,11 +318,11 @@ export default function ResumeBuilderScreen() {
                 <Text style={styles.accentLink}>+ Add</Text>
               </Pressable>
             </View>
-          </NovaCard>
+          </WeResumeCard>
 
           {pendingSuggestions.length > 0 ? (
-            <NovaCard>
-              <NovaEyebrow>NEW EVIDENCE DETECTED</NovaEyebrow>
+            <WeResumeCard>
+              <WeResumeEyebrow>NEW EVIDENCE DETECTED</WeResumeEyebrow>
               <Text style={styles.cardTitle}>{pendingSuggestions[0]!.title}</Text>
               <Text style={styles.mutedText}>
                 Source: {pendingSuggestions[0]!.sourceLabel}. Review before adding — WeResume never silently modifies approved resumes.
@@ -340,7 +340,7 @@ export default function ResumeBuilderScreen() {
                   disabled={busy}
                 />
               </View>
-            </NovaCard>
+            </WeResumeCard>
           ) : null}
         </>
       )}
@@ -395,7 +395,7 @@ export default function ResumeBuilderScreen() {
                       ? "Role title"
                       : "Project title"
               }
-              placeholderTextColor={novaColors.textMuted}
+              placeholderTextColor={weResumeColors.textMuted}
               style={styles.input}
             />
             {addItemType !== "skill" ? (
@@ -410,7 +410,7 @@ export default function ResumeBuilderScreen() {
                         ? "Company name"
                         : "Project summary"
                   }
-                  placeholderTextColor={novaColors.textMuted}
+                  placeholderTextColor={weResumeColors.textMuted}
                   style={styles.input}
                 />
                 <TextInput
@@ -423,7 +423,7 @@ export default function ResumeBuilderScreen() {
                         ? "Key accomplishments"
                         : "Tech stack (comma separated)"
                   }
-                  placeholderTextColor={novaColors.textMuted}
+                  placeholderTextColor={weResumeColors.textMuted}
                   style={styles.input}
                 />
               </>
@@ -433,27 +433,27 @@ export default function ResumeBuilderScreen() {
           </View>
         </View>
       </Modal>
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
 const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
   atsNumber: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 34,
-    color: novaColors.success,
+    color: weResumeColors.success,
   },
   cardTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 14,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   mutedText: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11.5,
     lineHeight: 17,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   btnRow: {
     flexDirection: "row",
@@ -475,18 +475,18 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   sectionItem: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   accentLink: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 11.5,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   divider: {
     height: 1,
-    backgroundColor: novaColors.border,
+    backgroundColor: weResumeColors.border,
     marginVertical: 4,
   },
   modalBackdrop: {
@@ -495,35 +495,35 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalCard: {
-    backgroundColor: novaColors.surface,
+    backgroundColor: weResumeColors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 12,
   },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 13,
     paddingVertical: 11,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   textArea: {
     minHeight: 96,
     textAlignVertical: "top",
   },
   errorText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11.5,
-    color: novaColors.danger,
+    color: weResumeColors.danger,
   },
   syncNotice: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11.5,
-    color: novaColors.success,
+    color: weResumeColors.success,
   },
 });

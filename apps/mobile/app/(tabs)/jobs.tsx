@@ -3,12 +3,12 @@ import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
-import { NovaCard, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { FilterPill, PrimaryButton, SecondaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeHeadline, WeResumeSubtitle } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import { runGuardedUiAction } from "../../src/lib/uiError";
-import { ApiError, novaApi } from "../../src/services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { ApiError, weResumeApi } from "../../src/services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 const SOURCE_LABELS: Record<string, string> = {
   adzuna: "Adzuna",
@@ -61,7 +61,7 @@ export default function JobsScreen() {
   const { data, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ["jobs", search, activeFilter],
     queryFn: () =>
-      novaApi.getJobs({
+      weResumeApi.getJobs({
         q: search.trim() || undefined,
         workMode: activeFilter === "remote" ? "remote" : undefined,
         employmentType: activeFilter === "internship" ? "internship" : undefined,
@@ -78,7 +78,7 @@ export default function JobsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not update saved job state. Please try again.",
       action: async () => {
-        await novaApi.toggleSaveJob(jobId, !currentlySaved);
+        await weResumeApi.toggleSaveJob(jobId, !currentlySaved);
         await queryClient.invalidateQueries({ queryKey: ["jobs"] });
       },
     });
@@ -92,7 +92,7 @@ export default function JobsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not refresh live job openings right now.",
       action: async () => {
-        await novaApi.refreshJobs(search.trim() || undefined);
+        await weResumeApi.refreshJobs(search.trim() || undefined);
         await queryClient.invalidateQueries({ queryKey: ["jobs"] });
       },
     });
@@ -106,7 +106,7 @@ export default function JobsScreen() {
     }
     setSubmitting(true);
     try {
-      await novaApi.submitJob({
+      await weResumeApi.submitJob({
         title: title.trim(),
         company: company.trim(),
         location: location.trim() || "Remote",
@@ -137,17 +137,17 @@ export default function JobsScreen() {
   const meta = (data?.meta as Record<string, any> | undefined) ?? undefined;
 
   return (
-    <NovaScreen refreshing={isRefetching || refreshingFeed} onRefresh={() => void handleRefreshLiveFeed()}>
-      <NovaHeadline>Find your next role</NovaHeadline>
-      <NovaSubtitle>Verified openings matched to your skills and projects.</NovaSubtitle>
+    <WeResumeScreen refreshing={isRefetching || refreshingFeed} onRefresh={() => void handleRefreshLiveFeed()}>
+      <WeResumeHeadline>Find your next role</WeResumeHeadline>
+      <WeResumeSubtitle>Verified openings matched to your skills and projects.</WeResumeSubtitle>
 
       {/* Search & filters card matching Figma 2:85 */}
-      <NovaCard>
+      <WeResumeCard>
         <TextInput
           value={search}
           onChangeText={setSearch}
           placeholder="Search role, company or keyword"
-          placeholderTextColor={novaColors.textMuted}
+          placeholderTextColor={weResumeColors.textMuted}
           style={styles.input}
         />
         <View style={styles.filterRow}>
@@ -157,7 +157,7 @@ export default function JobsScreen() {
           <FilterPill label="Entry-Level" active={activeFilter === "entry_level"} onPress={() => setActiveFilter("entry_level")} />
           <FilterPill label="Saved" active={activeFilter === "saved"} onPress={() => setActiveFilter("saved")} />
         </View>
-      </NovaCard>
+      </WeResumeCard>
 
       <View style={styles.rowBetween}>
         <Text style={styles.sectionTitle}>Live Openings ({jobs.length})</Text>
@@ -174,9 +174,9 @@ export default function JobsScreen() {
       {errorMsg && !addOpen ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
       {isLoading ? (
-        <ActivityIndicator color={novaColors.accent} />
+        <ActivityIndicator color={weResumeColors.accent} />
       ) : error ? (
-        <NovaCard>
+        <WeResumeCard>
           <Text style={styles.jobTitle}>Unable to load live jobs</Text>
           <Text style={styles.mutedText}>
             {error instanceof Error ? error.message : "Job provider feed is temporarily unreachable."}
@@ -185,9 +185,9 @@ export default function JobsScreen() {
             <SecondaryButton title="Retry" onPress={() => void refetch()} />
             <SecondaryButton title="Add job URL" onPress={() => setAddOpen(true)} />
           </View>
-        </NovaCard>
+        </WeResumeCard>
       ) : jobs.length === 0 ? (
-        <NovaCard>
+        <WeResumeCard>
           <Text style={styles.jobTitle}>No live openings matched</Text>
           <Text style={styles.mutedText}>
             {meta?.emptyReason || "Try clearing filters, refreshing the live feed, or adding a specific job description to score ATS match."}
@@ -196,14 +196,14 @@ export default function JobsScreen() {
             <SecondaryButton title="Refresh live feed" onPress={() => void handleRefreshLiveFeed()} />
             <SecondaryButton title="Add job description" onPress={() => setAddOpen(true)} />
           </View>
-        </NovaCard>
+        </WeResumeCard>
       ) : (
         jobs.map((job) => {
           const sourceLabel = SOURCE_LABELS[String(job.source ?? "")] ?? (job.source ? String(job.source) : "Verified Feed");
           const salaryBadge = formatSalaryBadge(job);
           const postedLabel = formatPostedDate(job.postedAt ?? job.createdAt);
           return (
-            <NovaCard key={job.id}>
+            <WeResumeCard key={job.id}>
               <View style={styles.rowBetween}>
                 <Text style={styles.matchText}>
                   {job.matchScore}% MATCH · {sourceLabel.toUpperCase()}
@@ -247,7 +247,7 @@ export default function JobsScreen() {
                   />
                 ) : null}
               </View>
-            </NovaCard>
+            </WeResumeCard>
           );
         })
       )}
@@ -263,16 +263,16 @@ export default function JobsScreen() {
                 <Text style={styles.accentLink}>Cancel</Text>
               </Pressable>
             </View>
-            <TextInput value={title} onChangeText={setTitle} placeholder="Job title" placeholderTextColor={novaColors.textMuted} style={styles.input} />
-            <TextInput value={company} onChangeText={setCompany} placeholder="Company name" placeholderTextColor={novaColors.textMuted} style={styles.input} />
-            <TextInput value={location} onChangeText={setLocation} placeholder="Location" placeholderTextColor={novaColors.textMuted} style={styles.input} />
-            <TextInput value={skillsText} onChangeText={setSkillsText} placeholder="Required skills (comma separated)" placeholderTextColor={novaColors.textMuted} style={styles.input} />
-            <TextInput value={applyUrl} onChangeText={setApplyUrl} placeholder="Original job URL (optional)" placeholderTextColor={novaColors.textMuted} autoCapitalize="none" style={styles.input} />
+            <TextInput value={title} onChangeText={setTitle} placeholder="Job title" placeholderTextColor={weResumeColors.textMuted} style={styles.input} />
+            <TextInput value={company} onChangeText={setCompany} placeholder="Company name" placeholderTextColor={weResumeColors.textMuted} style={styles.input} />
+            <TextInput value={location} onChangeText={setLocation} placeholder="Location" placeholderTextColor={weResumeColors.textMuted} style={styles.input} />
+            <TextInput value={skillsText} onChangeText={setSkillsText} placeholder="Required skills (comma separated)" placeholderTextColor={weResumeColors.textMuted} style={styles.input} />
+            <TextInput value={applyUrl} onChangeText={setApplyUrl} placeholder="Original job URL (optional)" placeholderTextColor={weResumeColors.textMuted} autoCapitalize="none" style={styles.input} />
             <TextInput
               value={description}
               onChangeText={setDescription}
               placeholder="Paste job description..."
-              placeholderTextColor={novaColors.textMuted}
+              placeholderTextColor={weResumeColors.textMuted}
               multiline
               numberOfLines={4}
               style={[styles.input, styles.textArea]}
@@ -282,34 +282,34 @@ export default function JobsScreen() {
           </View>
         </View>
       </Modal>
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
 const styles = StyleSheet.create({
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 13,
     paddingVertical: 10,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   textArea: { minHeight: 90, textAlignVertical: "top" },
   filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  sectionTitle: { fontFamily: novaFonts.semiBold, fontSize: 14.5, color: novaColors.textPrimary },
-  accentLink: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.accent },
-  matchText: { fontFamily: novaFonts.semiBold, fontSize: 10.5, color: novaColors.success },
-  jobTitle: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
-  skillsText: { fontFamily: novaFonts.regular, fontSize: 11.5, color: novaColors.textPrimary },
-  mutedText: { fontFamily: novaFonts.regular, fontSize: 10.5, lineHeight: 15, color: novaColors.textSecondary },
+  sectionTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 14.5, color: weResumeColors.textPrimary },
+  accentLink: { fontFamily: weResumeFonts.medium, fontSize: 11.5, color: weResumeColors.accent },
+  matchText: { fontFamily: weResumeFonts.semiBold, fontSize: 10.5, color: weResumeColors.success },
+  jobTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 15, color: weResumeColors.textPrimary },
+  skillsText: { fontFamily: weResumeFonts.regular, fontSize: 11.5, color: weResumeColors.textPrimary },
+  mutedText: { fontFamily: weResumeFonts.regular, fontSize: 10.5, lineHeight: 15, color: weResumeColors.textSecondary },
   btnRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  disclaimer: { fontFamily: novaFonts.regular, fontSize: 9.5, color: novaColors.textSecondary },
+  disclaimer: { fontFamily: weResumeFonts.regular, fontSize: 9.5, color: weResumeColors.textSecondary },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(37, 25, 35, 0.45)", justifyContent: "flex-end" },
-  modalCard: { backgroundColor: novaColors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
-  errorText: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.danger },
+  modalCard: { backgroundColor: weResumeColors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
+  errorText: { fontFamily: weResumeFonts.medium, fontSize: 11.5, color: weResumeColors.danger },
 });

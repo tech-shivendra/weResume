@@ -1,9 +1,9 @@
 import { Stack } from "expo-router";
-import { novaColors } from "../../src/theme/tokens";
+import { weResumeColors } from "../../src/theme/tokens";
 
 export default function OnboardingLayout() {
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: novaColors.background } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: weResumeColors.background } }}>
       <Stack.Screen name="target-role" />
     </Stack>
   );

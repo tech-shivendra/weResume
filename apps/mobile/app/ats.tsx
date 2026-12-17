@@ -3,12 +3,12 @@ import * as DocumentPicker from "expo-document-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
-import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
-import { NovaScreen } from "../src/components/NovaScreen";
+import { PrimaryButton, SecondaryButton } from "../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeEyebrow, WeResumeHeadline, WeResumeSubtitle } from "../src/components/WeResumeCard";
+import { WeResumeScreen } from "../src/components/WeResumeScreen";
 import { runGuardedUiAction } from "../src/lib/uiError";
-import { ApiError, novaApi } from "../src/services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
+import { ApiError, weResumeApi } from "../src/services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../src/theme/tokens";
 
 export default function AtsAnalyzerScreen() {
   const router = useRouter();
@@ -27,7 +27,7 @@ export default function AtsAnalyzerScreen() {
 
   const resumesQuery = useQuery({
     queryKey: ["resumes"],
-    queryFn: novaApi.getResumes,
+    queryFn: weResumeApi.getResumes,
   });
 
   const activeResume = resumesQuery.data?.resumes?.[0] ?? null;
@@ -57,14 +57,14 @@ export default function AtsAnalyzerScreen() {
       action: async () => {
         const res =
           pickedPdfUri && pickedPdfName
-            ? await novaApi.analyzeAtsPdf({
+            ? await weResumeApi.analyzeAtsPdf({
                 fileUri: pickedPdfUri,
                 fileName: pickedPdfName,
                 mimeType: pickedPdfMimeType,
                 jobTitle: jobTitle.trim() || undefined,
                 jobDescription: jobDescription.trim(),
               })
-            : await novaApi.analyzeAts({
+            : await weResumeApi.analyzeAts({
                 resumeVersionId: activeResume?.activeVersion?.id,
                 jobTitle: jobTitle.trim() || undefined,
                 jobDescription: jobDescription.trim(),
@@ -93,7 +93,7 @@ export default function AtsAnalyzerScreen() {
         if (rec?.suggestedBullet) {
           nextContent.summary = `${nextContent.summary} ${rec.suggestedBullet}`.trim();
         }
-        await novaApi.createResumeVersion(activeResume.id, {
+        await weResumeApi.createResumeVersion(activeResume.id, {
           changeSummary: `ATS draft improvement for ${jobTitle || "target JD"}`,
           content: nextContent,
           approvalState: "draft",
@@ -107,16 +107,16 @@ export default function AtsAnalyzerScreen() {
   const res = analysis?.result as Record<string, any> | undefined;
 
   return (
-    <NovaScreen>
+    <WeResumeScreen>
       <Pressable onPress={() => router.back()}>
         <Text style={styles.accentLink}>‹  Back</Text>
       </Pressable>
 
-      <NovaHeadline>ATS resume check</NovaHeadline>
-      <NovaSubtitle>Understand how your resume aligns with a specific role.</NovaSubtitle>
+      <WeResumeHeadline>ATS resume check</WeResumeHeadline>
+      <WeResumeSubtitle>Understand how your resume aligns with a specific role.</WeResumeSubtitle>
 
-      <NovaCard>
-        <NovaEyebrow>INPUTS</NovaEyebrow>
+      <WeResumeCard>
+        <WeResumeEyebrow>INPUTS</WeResumeEyebrow>
         <Text style={styles.mutedText}>
           Source:{" "}
           {pickedPdfName
@@ -130,26 +130,26 @@ export default function AtsAnalyzerScreen() {
           value={jobTitle}
           onChangeText={setJobTitle}
           placeholder="Target job title (e.g. Frontend Intern)"
-          placeholderTextColor={novaColors.textMuted}
+          placeholderTextColor={weResumeColors.textMuted}
           style={styles.input}
         />
         <TextInput
           value={jobDescription}
           onChangeText={setJobDescription}
           placeholder="Paste the job description here..."
-          placeholderTextColor={novaColors.textMuted}
+          placeholderTextColor={weResumeColors.textMuted}
           multiline
           numberOfLines={5}
           style={[styles.input, styles.textArea]}
         />
         {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
         <PrimaryButton title="Analyze alignment" onPress={handleAnalyze} loading={loading} />
-      </NovaCard>
+      </WeResumeCard>
 
       {res ? (
         <>
-          <NovaCard>
-            <NovaEyebrow>{`ANALYSIS · ${(analysis?.jobTitle || "TARGET ROLE").toUpperCase()}`}</NovaEyebrow>
+          <WeResumeCard>
+            <WeResumeEyebrow>{`ANALYSIS · ${(analysis?.jobTitle || "TARGET ROLE").toUpperCase()}`}</WeResumeEyebrow>
             <View style={styles.scoreRow}>
               <Text style={styles.scoreNum}>{analysis?.overallScore}</Text>
               <Text style={styles.scoreMax}>/100</Text>
@@ -158,9 +158,9 @@ export default function AtsAnalyzerScreen() {
               <View style={[styles.fill, { width: `${Math.min(100, analysis?.overallScore ?? 0)}%` }]} />
             </View>
             <Text style={styles.disclaimer}>{res.disclaimer}</Text>
-          </NovaCard>
+          </WeResumeCard>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.cardTitle}>Score breakdown</Text>
             {Object.entries(res.categories ?? {}).map(([key, val]: [string, any]) => (
               <View key={key} style={styles.catRow}>
@@ -171,9 +171,9 @@ export default function AtsAnalyzerScreen() {
                 <Text style={styles.mutedText}>{val.reason}</Text>
               </View>
             ))}
-          </NovaCard>
+          </WeResumeCard>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.cardTitle}>Missing or weak evidence</Text>
             {(res.missingSkills ?? []).length === 0 ? (
               <Text style={styles.mutedText}>No major keyword gaps found in this description.</Text>
@@ -188,20 +188,20 @@ export default function AtsAnalyzerScreen() {
                 <Text style={styles.mutedText}>{r.reason}</Text>
               </View>
             ))}
-          </NovaCard>
+          </WeResumeCard>
 
           {activeResume ? (
-            <NovaCard>
+            <WeResumeCard>
               <Text style={styles.cardTitle}>Improve this resume</Text>
               <Text style={styles.mutedText}>
                 Create a new draft version incorporating suggested adjustments without overwriting your approved resume.
               </Text>
               <SecondaryButton title="Apply to new draft" onPress={handleApplyDraft} loading={loading} />
-            </NovaCard>
+            </WeResumeCard>
           ) : null}
         </>
       ) : null}
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
@@ -220,31 +220,31 @@ function formatCatName(k: string): string {
 }
 
 const styles = StyleSheet.create({
-  accentLink: { fontFamily: novaFonts.medium, fontSize: 12, color: novaColors.accent },
-  cardTitle: { fontFamily: novaFonts.semiBold, fontSize: 14, color: novaColors.textPrimary },
-  mutedText: { fontFamily: novaFonts.regular, fontSize: 11.5, lineHeight: 16, color: novaColors.textSecondary },
+  accentLink: { fontFamily: weResumeFonts.medium, fontSize: 12, color: weResumeColors.accent },
+  cardTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 14, color: weResumeColors.textPrimary },
+  mutedText: { fontFamily: weResumeFonts.regular, fontSize: 11.5, lineHeight: 16, color: weResumeColors.textSecondary },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 13,
     paddingVertical: 11,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   textArea: { minHeight: 110, textAlignVertical: "top" },
-  errorText: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.danger },
+  errorText: { fontFamily: weResumeFonts.medium, fontSize: 11.5, color: weResumeColors.danger },
   scoreRow: { flexDirection: "row", alignItems: "flex-end", gap: 6 },
-  scoreNum: { fontFamily: novaFonts.semiBold, fontSize: 40, color: novaColors.success },
-  scoreMax: { fontFamily: novaFonts.regular, fontSize: 13, color: novaColors.textSecondary, marginBottom: 8 },
-  track: { height: 7, borderRadius: 4, backgroundColor: novaColors.surfaceRaised, overflow: "hidden" },
-  fill: { height: "100%", borderRadius: 4, backgroundColor: novaColors.success },
-  disclaimer: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
-  catRow: { gap: 2, paddingBottom: 6, borderBottomColor: novaColors.borderSubtle, borderBottomWidth: 1 },
-  catLabel: { fontFamily: novaFonts.semiBold, fontSize: 12, color: novaColors.textPrimary },
-  goodText: { fontFamily: novaFonts.medium, fontSize: 10.5, color: novaColors.success },
-  warnText: { fontFamily: novaFonts.medium, fontSize: 10.5, color: novaColors.accent },
+  scoreNum: { fontFamily: weResumeFonts.semiBold, fontSize: 40, color: weResumeColors.success },
+  scoreMax: { fontFamily: weResumeFonts.regular, fontSize: 13, color: weResumeColors.textSecondary, marginBottom: 8 },
+  track: { height: 7, borderRadius: 4, backgroundColor: weResumeColors.surfaceRaised, overflow: "hidden" },
+  fill: { height: "100%", borderRadius: 4, backgroundColor: weResumeColors.success },
+  disclaimer: { fontFamily: weResumeFonts.regular, fontSize: 10, color: weResumeColors.textSecondary },
+  catRow: { gap: 2, paddingBottom: 6, borderBottomColor: weResumeColors.borderSubtle, borderBottomWidth: 1 },
+  catLabel: { fontFamily: weResumeFonts.semiBold, fontSize: 12, color: weResumeColors.textPrimary },
+  goodText: { fontFamily: weResumeFonts.medium, fontSize: 10.5, color: weResumeColors.success },
+  warnText: { fontFamily: weResumeFonts.medium, fontSize: 10.5, color: weResumeColors.accent },
   recItem: { gap: 2, paddingTop: 4 },
 });

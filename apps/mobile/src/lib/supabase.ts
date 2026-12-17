@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
-import { novaApi } from "../services/apiClient";
+import { weResumeApi } from "../services/apiClient";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
 import {
   isPermanentAuthRejection,
@@ -112,7 +112,7 @@ export async function finalizeAuthenticatedSession(params: {
   }
 
   try {
-    const me = await novaApi.getMe();
+    const me = await weResumeApi.getMe();
     await store.setSession(params.accessToken, me.profile, params.refreshToken ?? null, { verifiedProfile: true });
     return;
   } catch {

@@ -3,17 +3,17 @@ import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
-import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
-import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeEyebrow, WeResumeHeadline, WeResumeSubtitle } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import {
   isSupabaseConfigured,
   loadOnboardingViaSupabase,
   saveOnboardingViaSupabase,
 } from "../../src/lib/supabase";
-import { ApiError, isNetworkError, novaApi } from "../../src/services/apiClient";
+import { ApiError, isNetworkError, weResumeApi } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 export default function TargetRoleOnboardingScreen() {
   const router = useRouter();
@@ -52,9 +52,9 @@ export default function TargetRoleOnboardingScreen() {
   const loadInitialOnboarding = useCallback(async () => {
     try {
       const [me, intRes, cpRes] = await Promise.all([
-        novaApi.getMe(),
-        novaApi.getIntegrations(),
-        novaApi.getCareerProfile().catch(() => null),
+        weResumeApi.getMe(),
+        weResumeApi.getIntegrations(),
+        weResumeApi.getCareerProfile().catch(() => null),
       ]);
       setFullName(me.profile.fullName ?? "");
       setStep((prev) => Math.max(prev, Math.min(6, me.profile.onboardingStep || 2)));
@@ -103,8 +103,8 @@ export default function TargetRoleOnboardingScreen() {
 
     setSaving(true);
     try {
-      await novaApi.updatePreferences(prefPayload);
-      const res = await novaApi.updateProfile({
+      await weResumeApi.updatePreferences(prefPayload);
+      const res = await weResumeApi.updateProfile({
         fullName: cleanName,
         onboardingStep: nextStep,
       });
@@ -144,14 +144,14 @@ export default function TargetRoleOnboardingScreen() {
     const headline = targetRole === "Custom role" && customRole ? customRole : targetRole;
 
     try {
-      const res = await novaApi.updateProfile({
+      const res = await weResumeApi.updateProfile({
         fullName: cleanName,
         headline,
         onboardingStep: 6,
         onboardingCompleted: true,
       });
       if (connectedCount > 0) {
-        await novaApi.syncAndBuildResume({ targetRole: headline }).catch(() => {});
+        await weResumeApi.syncAndBuildResume({ targetRole: headline }).catch(() => {});
       }
       await setVerifiedProfile(res.profile);
       router.replace("/(tabs)");
@@ -222,28 +222,28 @@ export default function TargetRoleOnboardingScreen() {
   );
 
   return (
-    <NovaScreen footer={footerContent}>
-      <NovaEyebrow>{`ONBOARDING  ·  STEP 0${displayStep} OF 04`}</NovaEyebrow>
+    <WeResumeScreen footer={footerContent}>
+      <WeResumeEyebrow>{`ONBOARDING  ·  STEP 0${displayStep} OF 04`}</WeResumeEyebrow>
 
       {step <= 3 ? (
         <>
-          <NovaHeadline>Where do you want to go?</NovaHeadline>
-          <NovaSubtitle>
+          <WeResumeHeadline>Where do you want to go?</WeResumeHeadline>
+          <WeResumeSubtitle>
             Choose a target role and experience level. WeResume will use this to make your resume and insights relevant.
-          </NovaSubtitle>
+          </WeResumeSubtitle>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.sectionLabel}>Your name</Text>
             <TextInput
               value={fullName}
               onChangeText={setFullName}
               placeholder="Alex Morgan"
-              placeholderTextColor={novaColors.textMuted}
+              placeholderTextColor={weResumeColors.textMuted}
               style={styles.input}
             />
-          </NovaCard>
+          </WeResumeCard>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.sectionLabel}>Choose your direction</Text>
             <View style={styles.pillWrap}>
               {TARGET_ROLES.map((role) => (
@@ -260,13 +260,13 @@ export default function TargetRoleOnboardingScreen() {
                 value={customRole}
                 onChangeText={setCustomRole}
                 placeholder="e.g. DevOps Engineer"
-                placeholderTextColor={novaColors.textMuted}
+                placeholderTextColor={weResumeColors.textMuted}
                 style={styles.input}
               />
             ) : null}
-          </NovaCard>
+          </WeResumeCard>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.sectionLabel}>Experience level</Text>
             <View style={styles.pillWrap}>
               {EXPERIENCE_LEVELS.map((lvl) => (
@@ -283,26 +283,26 @@ export default function TargetRoleOnboardingScreen() {
                 value={customExperience}
                 onChangeText={setCustomExperience}
                 placeholder="Describe your experience"
-                placeholderTextColor={novaColors.textMuted}
+                placeholderTextColor={weResumeColors.textMuted}
                 style={styles.input}
               />
             ) : null}
-          </NovaCard>
+          </WeResumeCard>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.sectionLabel}>Location & work preferences</Text>
             <TextInput
               value={country}
               onChangeText={setCountry}
               placeholder="Country (e.g. India)"
-              placeholderTextColor={novaColors.textMuted}
+              placeholderTextColor={weResumeColors.textMuted}
               style={styles.input}
             />
             <TextInput
               value={preferredCity}
               onChangeText={setPreferredCity}
               placeholder="Preferred city (optional, e.g. Bengaluru)"
-              placeholderTextColor={novaColors.textMuted}
+              placeholderTextColor={weResumeColors.textMuted}
               style={styles.input}
             />
             <View style={styles.pillWrap}>
@@ -326,18 +326,18 @@ export default function TargetRoleOnboardingScreen() {
               ))}
             </View>
             <Text style={styles.helperNote}>You can change this any time.</Text>
-          </NovaCard>
+          </WeResumeCard>
         </>
       ) : null}
 
       {step === 4 ? (
         <>
-          <NovaHeadline>Connect your platforms</NovaHeadline>
-          <NovaSubtitle>
+          <WeResumeHeadline>Connect your platforms</WeResumeHeadline>
+          <WeResumeSubtitle>
             Fetch verified skills, repositories, and coding stats right at setup. Manual editing stays optional later.
-          </NovaSubtitle>
+          </WeResumeSubtitle>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.sectionLabel}>
               Connected profiles ({connectedCount}) · {fetchedSkillsCount} skills · {fetchedProjectsCount} projects fetched
             </Text>
@@ -364,18 +364,18 @@ export default function TargetRoleOnboardingScreen() {
               ))}
             </View>
             <SecondaryButton title="Connect or manage platforms" onPress={() => router.push("/integrations")} />
-          </NovaCard>
+          </WeResumeCard>
         </>
       ) : null}
 
       {step >= 5 ? (
         <>
-          <NovaHeadline>Review your initial profile</NovaHeadline>
-          <NovaSubtitle>
+          <WeResumeHeadline>Review your initial profile</WeResumeHeadline>
+          <WeResumeSubtitle>
             Here is what WeResume fetched and set up for you. All synced platforms stay up to date automatically.
-          </NovaSubtitle>
+          </WeResumeSubtitle>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.sectionLabel}>Imported & entered details</Text>
             <Text style={styles.reviewRow}>Name · {fullName.trim() || "Not added yet"}</Text>
             <Text style={styles.reviewRow}>
@@ -388,16 +388,16 @@ export default function TargetRoleOnboardingScreen() {
             <Text style={styles.reviewRow}>
               Connected accounts · {connectedCount} ({fetchedSkillsCount} skills · {fetchedProjectsCount} projects fetched)
             </Text>
-          </NovaCard>
+          </WeResumeCard>
 
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.sectionLabel}>Still missing (optional)</Text>
             {connectedCount === 0 ? (
               <Text style={styles.missingItem}>• No external coding or GitHub accounts connected yet</Text>
             ) : null}
             <Text style={styles.missingItem}>• Add projects, education, and experience to raise readiness</Text>
             <Text style={styles.missingItem}>• Generate your first living resume from the Resume tab</Text>
-          </NovaCard>
+          </WeResumeCard>
         </>
       ) : null}
 
@@ -410,15 +410,15 @@ export default function TargetRoleOnboardingScreen() {
           void loadInitialOnboarding();
         }}
       />
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
 const styles = StyleSheet.create({
   sectionLabel: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 13,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   pillWrap: {
     flexDirection: "row",
@@ -426,20 +426,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   helperNote: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 10.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   intList: {
     gap: 10,
@@ -454,42 +454,42 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   intName: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 13,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   intDesc: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 10.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   intAction: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 11.5,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   reviewRow: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   missingItem: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   errorText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12,
-    color: novaColors.danger,
+    color: weResumeColors.danger,
   },
   footerErrorWrap: {
     gap: 4,
   },
   serverFixLink: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 12,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
     textDecorationLine: "underline",
   },
 });

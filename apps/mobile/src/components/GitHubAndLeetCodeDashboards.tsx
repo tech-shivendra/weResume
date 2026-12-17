@@ -6,10 +6,10 @@ import { invalidateGitHubDashboardQueries } from "../lib/dashboardCacheSync";
 import { formatLeetCodeAnalyticsDisplay, formatMetricTileValue } from "../lib/dashboardDisplay";
 import { resolveGitHubIntelligenceAccessState } from "../lib/githubIntelligenceState";
 import { runGuardedUiAction } from "../lib/uiError";
-import { ApiError, novaApi } from "../services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../theme/tokens";
-import { SecondaryButton } from "./NovaButtons";
-import { NovaCard, NovaEyebrow } from "./NovaCard";
+import { ApiError, weResumeApi } from "../services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../theme/tokens";
+import { SecondaryButton } from "./WeResumeButtons";
+import { WeResumeCard, WeResumeEyebrow } from "./WeResumeCard";
 
 export interface GitHubAndLeetCodeDashboardsProps {
   onReconnectGitHub?: () => void;
@@ -29,12 +29,12 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
 
   const ghQuery = useQuery({
     queryKey: ["github-repositories"],
-    queryFn: novaApi.getGitHubRepositories,
+    queryFn: weResumeApi.getGitHubRepositories,
   });
 
   const profileQuery = useQuery({
     queryKey: ["career-profile"],
-    queryFn: novaApi.getCareerProfile,
+    queryFn: weResumeApi.getCareerProfile,
   });
 
   const gh = ghQuery.data;
@@ -50,7 +50,7 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
     setErrorMsg(null);
     setSyncingRepos(true);
     try {
-      await novaApi.syncGitHubRepositories();
+      await weResumeApi.syncGitHubRepositories();
       await invalidateGitHubDashboardQueries(queryClient);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not sync GitHub repositories.");
@@ -67,7 +67,7 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
     setErrorMsg(null);
     setAnalyzingId(repoId);
     try {
-      await novaApi.analyzeGitHubRepository(repoId);
+      await weResumeApi.analyzeGitHubRepository(repoId);
       setExpandedRepoId(repoId);
       await invalidateGitHubDashboardQueries(queryClient);
     } catch (err) {
@@ -89,7 +89,7 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
       showAlert: Alert.alert,
       fallbackMessage: "Could not update repository selection. Please try again.",
       action: async () => {
-        await novaApi.updateGitHubRepositorySelection(repoId, { [field]: nextVal });
+        await weResumeApi.updateGitHubRepositorySelection(repoId, { [field]: nextVal });
         await invalidateGitHubDashboardQueries(queryClient);
       },
     });
@@ -110,10 +110,10 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
   return (
     <View style={styles.container}>
       {access.showCard ? (
-        <NovaCard>
+        <WeResumeCard>
           <View style={styles.rowBetween}>
             <View style={styles.flex}>
-              <NovaEyebrow>GITHUB INTELLIGENCE ENGINE</NovaEyebrow>
+              <WeResumeEyebrow>GITHUB INTELLIGENCE ENGINE</WeResumeEyebrow>
               <Text style={styles.sectionTitle}>Repository Analytics & AI Reports</Text>
             </View>
             {access.isLiveSyncAvailable ? (
@@ -230,7 +230,7 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
                         ]}
                       >
                         {isAnalyzing ? (
-                          <ActivityIndicator size="small" color={novaColors.white} />
+                          <ActivityIndicator size="small" color={weResumeColors.white} />
                         ) : (
                           <Text
                             style={[
@@ -326,12 +326,12 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
               ) : null}
             </>
           )}
-        </NovaCard>
+        </WeResumeCard>
       ) : null}
 
       {lcDisplay ? (
-        <NovaCard>
-          <NovaEyebrow>LEETCODE PERFORMANCE ANALYTICS</NovaEyebrow>
+        <WeResumeCard>
+          <WeResumeEyebrow>LEETCODE PERFORMANCE ANALYTICS</WeResumeEyebrow>
           <Text style={styles.sectionTitle}>{leetCodeStat?.handle}</Text>
           <View style={styles.metricsRow}>
             {[
@@ -357,7 +357,7 @@ export function GitHubAndLeetCodeDashboards({ onReconnectGitHub }: GitHubAndLeet
           <Text style={styles.techSummary}>
             Contest rating: {lcDisplay.ratingText} · Ranking: {lcDisplay.rankingText}
           </Text>
-        </NovaCard>
+        </WeResumeCard>
       ) : null}
     </View>
   );
@@ -369,96 +369,96 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 },
   refreshChipBtn: { flexShrink: 0, marginLeft: "auto", paddingVertical: 4 },
   cachedPill: {
-    backgroundColor: novaColors.warningSoft,
-    borderRadius: novaRadii.pill,
+    backgroundColor: weResumeColors.warningSoft,
+    borderRadius: weResumeRadii.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  cachedPillText: { fontFamily: novaFonts.semiBold, fontSize: 10.5, color: novaColors.warning },
+  cachedPillText: { fontFamily: weResumeFonts.semiBold, fontSize: 10.5, color: weResumeColors.warning },
   cachedBanner: {
-    backgroundColor: novaColors.warningSoft,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.warningSoft,
+    borderRadius: weResumeRadii.buttonSecondary,
     borderWidth: 1,
-    borderColor: novaColors.border,
+    borderColor: weResumeColors.border,
     padding: 12,
     gap: 6,
   },
-  cachedBannerTitle: { fontFamily: novaFonts.semiBold, fontSize: 12, color: novaColors.textPrimary },
-  cachedBannerText: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textSecondary, lineHeight: 16 },
+  cachedBannerTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 12, color: weResumeColors.textPrimary },
+  cachedBannerText: { fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.textSecondary, lineHeight: 16 },
   bannerActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 2 },
   reconnectButton: {
-    backgroundColor: novaColors.accent,
-    borderRadius: novaRadii.actionChip,
+    backgroundColor: weResumeColors.accent,
+    borderRadius: weResumeRadii.actionChip,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  reconnectButtonText: { fontFamily: novaFonts.semiBold, fontSize: 11, color: novaColors.white },
+  reconnectButtonText: { fontFamily: weResumeFonts.semiBold, fontSize: 11, color: weResumeColors.white },
   projectsLinkBtn: { paddingVertical: 4 },
   showMoreBtn: { alignSelf: "flex-start", paddingVertical: 4 },
-  sectionTitle: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
-  accentLink: { fontFamily: novaFonts.semiBold, fontSize: 11.5, color: novaColors.accent },
-  errorText: { fontFamily: novaFonts.medium, fontSize: 11, color: novaColors.danger },
+  sectionTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 15, color: weResumeColors.textPrimary },
+  accentLink: { fontFamily: weResumeFonts.semiBold, fontSize: 11.5, color: weResumeColors.accent },
+  errorText: { fontFamily: weResumeFonts.medium, fontSize: 11, color: weResumeColors.danger },
   metricsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   metricTile: {
     flexBasis: "47%",
     flexGrow: 1,
     minWidth: 118,
-    backgroundColor: novaColors.surfaceSoftTint,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.surfaceSoftTint,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingVertical: 10,
     paddingHorizontal: 10,
     alignItems: "center",
     gap: 2,
   },
-  metricValue: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
+  metricValue: { fontFamily: weResumeFonts.semiBold, fontSize: 15, color: weResumeColors.textPrimary },
   metricValueUnavailable: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
-  metricLabel: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
-  techSummary: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textSecondary, lineHeight: 16 },
+  metricLabel: { fontFamily: weResumeFonts.regular, fontSize: 10, color: weResumeColors.textSecondary },
+  techSummary: { fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.textSecondary, lineHeight: 16 },
   repoCard: {
-    backgroundColor: novaColors.surfaceSoftTint,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.surfaceSoftTint,
+    borderRadius: weResumeRadii.buttonSecondary,
     borderWidth: 1,
-    borderColor: novaColors.borderSubtle,
+    borderColor: weResumeColors.borderSubtle,
     padding: 10,
     gap: 8,
   },
-  repoName: { fontFamily: novaFonts.semiBold, fontSize: 12, color: novaColors.textPrimary },
-  repoMeta: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
+  repoName: { fontFamily: weResumeFonts.semiBold, fontSize: 12, color: weResumeColors.textPrimary },
+  repoMeta: { fontFamily: weResumeFonts.regular, fontSize: 10, color: weResumeColors.textSecondary },
   analyzeChip: {
-    backgroundColor: novaColors.accent,
-    borderRadius: novaRadii.actionChip,
+    backgroundColor: weResumeColors.accent,
+    borderRadius: weResumeRadii.actionChip,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   analyzeChipDisabled: {
-    backgroundColor: novaColors.surfaceRaised,
+    backgroundColor: weResumeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: novaColors.border,
+    borderColor: weResumeColors.border,
   },
-  analyzeChipText: { fontFamily: novaFonts.semiBold, fontSize: 10, color: novaColors.white },
-  analyzeChipTextDisabled: { color: novaColors.textSecondary },
+  analyzeChipText: { fontFamily: weResumeFonts.semiBold, fontSize: 10, color: weResumeColors.white },
+  analyzeChipTextDisabled: { color: weResumeColors.textSecondary },
   toggleRow: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
   toggleChip: {
-    backgroundColor: novaColors.surface,
+    backgroundColor: weResumeColors.surface,
     borderWidth: 1,
-    borderColor: novaColors.border,
-    borderRadius: novaRadii.actionChip,
+    borderColor: weResumeColors.border,
+    borderRadius: weResumeRadii.actionChip,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  toggleChipActive: { backgroundColor: novaColors.successSoft, borderColor: novaColors.success },
-  toggleText: { fontFamily: novaFonts.medium, fontSize: 10, color: novaColors.textSecondary },
-  toggleTextActive: { color: novaColors.success },
+  toggleChipActive: { backgroundColor: weResumeColors.successSoft, borderColor: weResumeColors.success },
+  toggleText: { fontFamily: weResumeFonts.medium, fontSize: 10, color: weResumeColors.textSecondary },
+  toggleTextActive: { color: weResumeColors.success },
   reportBox: {
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.actionChip,
+    backgroundColor: weResumeColors.surface,
+    borderRadius: weResumeRadii.actionChip,
     padding: 8,
     gap: 4,
   },
-  reportLine: { fontFamily: novaFonts.regular, fontSize: 10.5, color: novaColors.textPrimary, lineHeight: 15 },
-  reportHighlight: { fontFamily: novaFonts.medium, fontSize: 10.5, color: novaColors.success, lineHeight: 15 },
+  reportLine: { fontFamily: weResumeFonts.regular, fontSize: 10.5, color: weResumeColors.textPrimary, lineHeight: 15 },
+  reportHighlight: { fontFamily: weResumeFonts.medium, fontSize: 10.5, color: weResumeColors.success, lineHeight: 15 },
 });

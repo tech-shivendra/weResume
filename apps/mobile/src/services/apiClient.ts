@@ -307,7 +307,7 @@ export async function apiRequest<T>(
   return data as T;
 }
 
-export const novaApi = {
+export const weResumeApi = {
   checkHealth: async (overrideUrl?: string, options?: { timeoutMs?: number }) => {
     resetApiAvailabilityCache();
     const target = overrideUrl ? normalizeApiBaseUrl(overrideUrl) : getApiBaseUrl();

@@ -1,13 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { FilterPill, PrimaryButton } from "../../src/components/NovaButtons";
-import { NovaCard, NovaEyebrow, NovaHeadline, NovaSubtitle } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { FilterPill, PrimaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard, WeResumeEyebrow, WeResumeHeadline, WeResumeSubtitle } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import { resolveAiKnowledgeCardState } from "../../src/lib/agentContextState";
 import { runGuardedUiAction } from "../../src/lib/uiError";
-import { ApiError, novaApi } from "../../src/services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { ApiError, weResumeApi } from "../../src/services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 const SUGGESTED_PROMPTS = [
   "Review my resume",
@@ -33,17 +33,17 @@ export default function AiCareerAgentScreen() {
 
   const profileQuery = useQuery({
     queryKey: ["career-profile"],
-    queryFn: novaApi.getCareerProfile,
+    queryFn: weResumeApi.getCareerProfile,
   });
 
   const aiContextQuery = useQuery({
     queryKey: ["ai-context"],
-    queryFn: novaApi.getAiContext,
+    queryFn: weResumeApi.getAiContext,
   });
 
   const convsQuery = useQuery({
     queryKey: ["ai-conversations"],
-    queryFn: novaApi.getConversations,
+    queryFn: weResumeApi.getConversations,
   });
 
   useEffect(() => {
@@ -55,13 +55,13 @@ export default function AiCareerAgentScreen() {
 
   const threadQuery = useQuery({
     queryKey: ["ai-thread", activeConvId],
-    queryFn: () => novaApi.getConversation(activeConvId!),
+    queryFn: () => weResumeApi.getConversation(activeConvId!),
     enabled: Boolean(activeConvId),
   });
 
   async function ensureConversation(): Promise<string> {
     if (activeConvId) return activeConvId;
-    const created = await novaApi.createConversation("Career Copilot");
+    const created = await weResumeApi.createConversation("Career Copilot");
     setActiveConvId(created.conversation.id);
     await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
     return created.conversation.id;
@@ -77,7 +77,7 @@ export default function AiCareerAgentScreen() {
 
     try {
       const convId = await ensureConversation();
-      await novaApi.sendMessage(convId, messageText);
+      await weResumeApi.sendMessage(convId, messageText);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["ai-thread", convId] }),
         queryClient.invalidateQueries({ queryKey: ["ai-conversations"] }),
@@ -98,7 +98,7 @@ export default function AiCareerAgentScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not start a new conversation right now.",
       action: async () => {
-        const created = await novaApi.createConversation("Career Copilot");
+        const created = await weResumeApi.createConversation("Career Copilot");
         setActiveConvId(created.conversation.id);
         await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
       },
@@ -114,7 +114,7 @@ export default function AiCareerAgentScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not clear conversation right now.",
       action: async () => {
-        await novaApi.deleteConversation(activeConvId);
+        await weResumeApi.deleteConversation(activeConvId);
         setActiveConvId(null);
         await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
       },
@@ -125,7 +125,7 @@ export default function AiCareerAgentScreen() {
     setRefreshingKb(true);
     setErrorMsg(null);
     try {
-      await novaApi.refreshAiContext();
+      await weResumeApi.refreshAiContext();
       await queryClient.invalidateQueries({ queryKey: ["ai-context"] });
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not refresh AI knowledge base.");
@@ -150,7 +150,7 @@ export default function AiCareerAgentScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not save learning goals to your AI context.",
       action: async () => {
-        await novaApi.updateAiContext({ learningGoals: goals });
+        await weResumeApi.updateAiContext({ learningGoals: goals });
         await queryClient.invalidateQueries({ queryKey: ["ai-context"] });
       },
       onSuccess: () => {
@@ -178,11 +178,11 @@ export default function AiCareerAgentScreen() {
   const messages = threadQuery.data?.messages ?? [];
 
   return (
-    <NovaScreen>
+    <WeResumeScreen>
       <View style={styles.rowBetween}>
         <View style={styles.flex}>
-          <NovaHeadline>Career Copilot</NovaHeadline>
-          <NovaSubtitle>RAG-grounded assistant using your verified career context.</NovaSubtitle>
+          <WeResumeHeadline>Career Copilot</WeResumeHeadline>
+          <WeResumeSubtitle>RAG-grounded assistant using your verified career context.</WeResumeSubtitle>
         </View>
         <View style={styles.headerActions}>
           <Pressable onPress={() => void handleNewChat()} disabled={managingChat}>
@@ -197,9 +197,9 @@ export default function AiCareerAgentScreen() {
       </View>
 
       {/* Persistent Knowledge Base Context Card matching Figma 2:117 */}
-      <NovaCard>
+      <WeResumeCard>
         <View style={styles.rowBetween}>
-          <NovaEyebrow>ACTIVE RAG KNOWLEDGE BASE</NovaEyebrow>
+          <WeResumeEyebrow>ACTIVE RAG KNOWLEDGE BASE</WeResumeEyebrow>
           <View style={styles.headerActions}>
             <Pressable onPress={() => void handleRefreshKnowledgeBase()}>
               <Text style={styles.accentLink}>{refreshingKb ? "Indexing..." : "Refresh KB"}</Text>
@@ -211,7 +211,7 @@ export default function AiCareerAgentScreen() {
         </View>
         {kbCardState.status === "loading" ? (
           <View style={styles.kbLoadingRow}>
-            <ActivityIndicator size="small" color={novaColors.accent} />
+            <ActivityIndicator size="small" color={weResumeColors.accent} />
             <Text style={styles.mutedText}>Loading your verified career context…</Text>
           </View>
         ) : kbCardState.status === "error" ? (
@@ -248,7 +248,7 @@ export default function AiCareerAgentScreen() {
               value={goalsDraft}
               onChangeText={setGoalsDraft}
               placeholder={`Learning goals (current: ${(kbCtx.snapshot.contextJson.careerProfile.learningGoals ?? []).join(", ") || "none"})`}
-              placeholderTextColor={novaColors.textMuted}
+              placeholderTextColor={weResumeColors.textMuted}
               style={styles.input}
             />
             {goalsDraft.trim() ? (
@@ -261,27 +261,27 @@ export default function AiCareerAgentScreen() {
             {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
           </View>
         ) : null}
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Messages */}
       {threadQuery.isLoading ? (
-        <ActivityIndicator color={novaColors.accent} />
+        <ActivityIndicator color={weResumeColors.accent} />
       ) : (
         messages.map((m) => (
-          <NovaCard key={m.id}>
+          <WeResumeCard key={m.id}>
             <Text style={m.role === "user" ? styles.userMsg : styles.aiMsg}>{m.content}</Text>
             {m.role === "assistant" && Array.isArray(m.evidenceRefs) && m.evidenceRefs.length > 0 ? (
               <Text style={styles.evidenceText}>
                 Evidence: {(m.evidenceRefs as Array<{ label: string; source: string }>).map((e) => `${e.label} (${e.source})`).join(" · ")}
               </Text>
             ) : null}
-          </NovaCard>
+          </WeResumeCard>
         ))
       )}
 
       {/* Suggested prompts matching Figma 2:126 */}
-      <NovaCard>
-        <NovaEyebrow>TRY ASKING</NovaEyebrow>
+      <WeResumeCard>
+        <WeResumeEyebrow>TRY ASKING</WeResumeEyebrow>
         <View style={styles.chipWrap}>
           {SUGGESTED_PROMPTS.map((prompt) => (
             <FilterPill
@@ -292,15 +292,15 @@ export default function AiCareerAgentScreen() {
             />
           ))}
         </View>
-      </NovaCard>
+      </WeResumeCard>
 
       {/* Message composer matching Figma 2:133 */}
-      <NovaCard>
+      <WeResumeCard>
         <TextInput
           value={draft}
           onChangeText={setDraft}
           placeholder="Ask anything about your career…"
-          placeholderTextColor={novaColors.textMuted}
+          placeholderTextColor={weResumeColors.textMuted}
           multiline
           style={styles.input}
         />
@@ -316,8 +316,8 @@ export default function AiCareerAgentScreen() {
         ) : null}
         <PrimaryButton title="Send message" onPress={() => void handleSend()} loading={sending} />
         <Text style={styles.disclaimer}>AI responses are guidance, not a hiring guarantee.</Text>
-      </NovaCard>
-    </NovaScreen>
+      </WeResumeCard>
+    </WeResumeScreen>
   );
 }
 
@@ -325,31 +325,31 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 },
   headerActions: { flexDirection: "row", gap: 12, paddingTop: 6 },
-  accentLink: { fontFamily: novaFonts.semiBold, fontSize: 12, color: novaColors.accent },
-  mutedLink: { fontFamily: novaFonts.medium, fontSize: 12, color: novaColors.textSecondary },
-  contextMain: { fontFamily: novaFonts.regular, fontSize: 11.5, color: novaColors.textPrimary },
-  mutedText: { fontFamily: novaFonts.regular, fontSize: 10.5, color: novaColors.textSecondary },
-  userMsg: { fontFamily: novaFonts.semiBold, fontSize: 13, color: novaColors.textPrimary },
-  aiMsg: { fontFamily: novaFonts.regular, fontSize: 12.5, lineHeight: 19, color: novaColors.textPrimary },
-  kbInspector: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: novaColors.borderSubtle, gap: 6 },
+  accentLink: { fontFamily: weResumeFonts.semiBold, fontSize: 12, color: weResumeColors.accent },
+  mutedLink: { fontFamily: weResumeFonts.medium, fontSize: 12, color: weResumeColors.textSecondary },
+  contextMain: { fontFamily: weResumeFonts.regular, fontSize: 11.5, color: weResumeColors.textPrimary },
+  mutedText: { fontFamily: weResumeFonts.regular, fontSize: 10.5, color: weResumeColors.textSecondary },
+  userMsg: { fontFamily: weResumeFonts.semiBold, fontSize: 13, color: weResumeColors.textPrimary },
+  aiMsg: { fontFamily: weResumeFonts.regular, fontSize: 12.5, lineHeight: 19, color: weResumeColors.textPrimary },
+  kbInspector: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: weResumeColors.borderSubtle, gap: 6 },
   kbLoadingRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
-  kbLine: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textPrimary, lineHeight: 16 },
-  evidenceText: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textSecondary },
+  kbLine: { fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.textPrimary, lineHeight: 16 },
+  evidenceText: { fontFamily: weResumeFonts.regular, fontSize: 10, color: weResumeColors.textSecondary },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 13,
     paddingVertical: 11,
     minHeight: 54,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
     textAlignVertical: "top",
   },
   errorRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  errorText: { fontFamily: novaFonts.medium, fontSize: 11, color: novaColors.danger, flex: 1 },
-  disclaimer: { fontFamily: novaFonts.regular, fontSize: 9.5, color: novaColors.textSecondary },
+  errorText: { fontFamily: weResumeFonts.medium, fontSize: 11, color: weResumeColors.danger, flex: 1 },
+  disclaimer: { fontFamily: weResumeFonts.regular, fontSize: 9.5, color: weResumeColors.textSecondary },
 });

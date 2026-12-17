@@ -4,9 +4,9 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { figmaImages } from "../../src/assets/figmaAssets";
 import { ApiServerModal } from "../../src/components/ApiServerModal";
-import { PrimaryButton, SecondaryButton } from "../../src/components/NovaButtons";
-import { NovaCard } from "../../src/components/NovaCard";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { PrimaryButton, SecondaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeCard } from "../../src/components/WeResumeCard";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import {
   buildFallbackUserProfile,
   completeAuthCallbackUrl,
@@ -18,10 +18,10 @@ import {
   ApiError,
   getApiBaseUrl,
   isNetworkError,
-  novaApi,
+  weResumeApi,
 } from "../../src/services/apiClient";
 import { useAuthStore } from "../../src/stores/authStore";
-import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../../src/theme/tokens";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -67,7 +67,7 @@ export default function SignInScreen() {
 
       if (!authorizationUrl) {
         try {
-          const res = await novaApi.startLinkedInAuth(redirectUrl);
+          const res = await weResumeApi.startLinkedInAuth(redirectUrl);
           authorizationUrl = res.authorizationUrl;
         } catch (err) {
           if (!isNetworkError(err) && !(err instanceof ApiError && err.status === 501)) {
@@ -143,7 +143,7 @@ export default function SignInScreen() {
         return;
       }
 
-      const res = await novaApi.requestEmailOtp(normalizedEmail, cleanName || undefined, redirectUrl);
+      const res = await weResumeApi.requestEmailOtp(normalizedEmail, cleanName || undefined, redirectUrl);
       setOtpRequested(true);
       setDevCodeHint(res.devCode ?? null);
       setInfoMsg(res.message);
@@ -211,7 +211,7 @@ export default function SignInScreen() {
         return;
       }
 
-      const res = await novaApi.verifyEmailOtp(normalizedEmail, cleanCode, cleanName || undefined);
+      const res = await weResumeApi.verifyEmailOtp(normalizedEmail, cleanCode, cleanName || undefined);
       await setSession(res.accessToken, res.user, res.refreshToken ?? null, { verifiedProfile: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Invalid or expired verification code.");
@@ -221,7 +221,7 @@ export default function SignInScreen() {
   }
 
   return (
-    <NovaScreen safeAreaBottom>
+    <WeResumeScreen safeAreaBottom>
       <Image source={figmaImages.weResumeLogo} style={styles.brandLogo} resizeMode="contain" />
 
       <View style={styles.headlineWrap}>
@@ -241,12 +241,12 @@ export default function SignInScreen() {
 
       {mode === "linkedin" ? (
         <>
-          <NovaCard>
+          <WeResumeCard>
             <Text style={styles.cardTitle}>Continue with LinkedIn</Text>
             <Text style={styles.cardBody}>
               LinkedIn is used for sign-in. Additional profile details depend on granted permissions.
             </Text>
-          </NovaCard>
+          </WeResumeCard>
 
           {errorMsg ? (
             <View style={styles.errorBox}>
@@ -275,7 +275,7 @@ export default function SignInScreen() {
           </Pressable>
         </>
       ) : (
-        <NovaCard>
+        <WeResumeCard>
           <Text style={styles.cardTitle}>Continue with email</Text>
           <Text style={styles.cardBody}>
             Enter your email for a one-time verification code or confirmation link. No password required.
@@ -285,7 +285,7 @@ export default function SignInScreen() {
             value={fullName}
             onChangeText={setFullName}
             placeholder="Full name (optional for returning users)"
-            placeholderTextColor={novaColors.textMuted}
+            placeholderTextColor={weResumeColors.textMuted}
             style={styles.input}
             autoCapitalize="words"
           />
@@ -294,7 +294,7 @@ export default function SignInScreen() {
             value={email}
             onChangeText={setEmail}
             placeholder="you@example.com"
-            placeholderTextColor={novaColors.textMuted}
+            placeholderTextColor={weResumeColors.textMuted}
             style={styles.input}
             keyboardType="email-address"
             autoCapitalize="none"
@@ -306,7 +306,7 @@ export default function SignInScreen() {
                 value={otpCode}
                 onChangeText={setOtpCode}
                 placeholder="Enter 6-digit verification code"
-                placeholderTextColor={novaColors.textMuted}
+                placeholderTextColor={weResumeColors.textMuted}
                 style={styles.input}
                 keyboardType="number-pad"
               />
@@ -345,7 +345,7 @@ export default function SignInScreen() {
           >
             <Text style={styles.switchText}>Back to LinkedIn sign-in</Text>
           </Pressable>
-        </NovaCard>
+        </WeResumeCard>
       )}
 
       <Pressable accessibilityRole="button" onPress={() => setServerModalOpen(true)} style={styles.serverLinkWrap}>
@@ -361,7 +361,7 @@ export default function SignInScreen() {
         onClose={() => setServerModalOpen(false)}
         onSaved={() => setErrorMsg(null)}
       />
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
@@ -375,105 +375,105 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   title: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 28,
     lineHeight: 34,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   subtitle: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   illustration: {
-    backgroundColor: novaColors.surfaceRaised,
-    borderRadius: novaRadii.heroPanel,
+    backgroundColor: weResumeColors.surfaceRaised,
+    borderRadius: weResumeRadii.heroPanel,
     height: 164,
     padding: 20,
     alignItems: "center",
     justifyContent: "center",
   },
   illustrationEyebrow: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 10,
     letterSpacing: 1,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
     marginBottom: 4,
   },
   illustrationLine: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 19,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   cardTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 14,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   cardBody: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11.5,
     lineHeight: 17,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   otpActions: {
     gap: 10,
   },
   devNotice: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11,
-    color: novaColors.success,
+    color: weResumeColors.success,
   },
   infoText: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   errorBox: {
-    backgroundColor: novaColors.dangerSoft,
+    backgroundColor: weResumeColors.dangerSoft,
     borderRadius: 10,
     padding: 10,
   },
   errorText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11.5,
-    color: novaColors.danger,
+    color: weResumeColors.danger,
   },
   switchWrap: {
     alignItems: "center",
     paddingVertical: 6,
   },
   switchText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   serverLinkWrap: {
     alignItems: "center",
     paddingVertical: 4,
   },
   serverLinkText: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11,
-    color: novaColors.textMuted,
+    color: weResumeColors.textMuted,
     textDecorationLine: "underline",
   },
   terms: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 10.5,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
     textAlign: "center",
   },
 });

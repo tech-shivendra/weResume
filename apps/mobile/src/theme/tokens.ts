@@ -1,7 +1,7 @@
 /**
  * Exact design tokens extracted from Figma (`01 · Editorial Direction`, QZQdASCYgC394jmJY2tqgx).
  */
-export const novaColors = {
+export const weResumeColors = {
   background: "#f7f2e9",
   surface: "#fffdf8",
   surfaceCardAlt: "#fffcf8",
@@ -23,7 +23,7 @@ export const novaColors = {
   white: "#ffffff",
 } as const;
 
-export const novaRadii = {
+export const weResumeRadii = {
   device: 28,
   heroPanel: 22,
   photo: 18,
@@ -35,7 +35,7 @@ export const novaRadii = {
   pill: 999,
 } as const;
 
-export const novaSpacing = {
+export const weResumeSpacing = {
   screenHorizontal: 22,
   screenTop: 18,
   screenBottom: 24,
@@ -46,7 +46,7 @@ export const novaSpacing = {
   chipGap: 8,
 } as const;
 
-export const novaFonts = {
+export const weResumeFonts = {
   regular: "Poppins_400Regular",
   medium: "Poppins_500Medium",
   semiBold: "Poppins_600SemiBold",

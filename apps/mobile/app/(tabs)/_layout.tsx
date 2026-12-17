@@ -2,10 +2,10 @@ import { Tabs } from "expo-router";
 import React from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
-import { novaColors, novaFonts } from "../../src/theme/tokens";
+import { weResumeColors, weResumeFonts } from "../../src/theme/tokens";
 
 function TabIcon({ name, focused }: { name: "home" | "resume" | "jobs" | "agent" | "profile"; focused: boolean }) {
-  const color = focused ? novaColors.accent : novaColors.textSecondary;
+  const color = focused ? weResumeColors.accent : weResumeColors.textSecondary;
   if (name === "home") {
     return (
       <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
@@ -62,18 +62,18 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: novaColors.accent,
-        tabBarInactiveTintColor: novaColors.textSecondary,
+        tabBarActiveTintColor: weResumeColors.accent,
+        tabBarInactiveTintColor: weResumeColors.textSecondary,
         tabBarStyle: {
-          backgroundColor: novaColors.surface,
-          borderTopColor: novaColors.border,
+          backgroundColor: weResumeColors.surface,
+          borderTopColor: weResumeColors.border,
           borderTopWidth: 1,
           height: 58 + bottomInset,
           paddingTop: 8,
           paddingBottom: bottomInset,
         },
         tabBarLabelStyle: {
-          fontFamily: novaFonts.medium,
+          fontFamily: weResumeFonts.medium,
           fontSize: 10,
         },
       }}

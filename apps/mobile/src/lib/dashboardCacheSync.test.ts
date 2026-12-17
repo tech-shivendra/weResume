@@ -55,14 +55,14 @@ describe("Stage 8C-1 Phase E — Dashboard Cache Consistency", () => {
     const integrationsSrc = fs.readFileSync(path.join(mobileRoot, "app/integrations.tsx"), "utf8");
     const homeSrc = fs.readFileSync(path.join(mobileRoot, "app/(tabs)/index.tsx"), "utf8");
 
-    expect(ghDashSrc).toContain("await novaApi.syncGitHubRepositories();");
+    expect(ghDashSrc).toContain("await weResumeApi.syncGitHubRepositories();");
     expect(ghDashSrc).toContain("await invalidateGitHubDashboardQueries(queryClient);");
     // Invalidation only executes after syncGitHubRepositories succeeds, never inside catch/finally
     expect(ghDashSrc.indexOf("await invalidateGitHubDashboardQueries(queryClient);")).toBeLessThan(
       ghDashSrc.indexOf("} catch (err) {"),
     );
     expect(integrationsSrc).toContain("invalidateGitHubDashboardQueries(queryClient)");
-    expect(integrationsSrc).toContain("novaApi.syncAllAccounts()");
+    expect(integrationsSrc).toContain("weResumeApi.syncAllAccounts()");
     expect(homeSrc).toContain("useFocusEffect");
     expect(homeSrc).toContain("refreshDashboardIfInvalidated(queryClient, refetch)");
     expect(homeSrc).toContain("refreshHomeDashboardSafely(");

@@ -16,9 +16,9 @@ import {
   View,
 } from "react-native";
 import { completeAuthCallbackUrl, isAuthCallbackUrl } from "../lib/supabase";
-import { ApiError, formatConnectivityError, novaApi } from "../services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../theme/tokens";
-import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "./NovaButtons";
+import { ApiError, formatConnectivityError, weResumeApi } from "../services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../theme/tokens";
+import { FilterPill, PlatformMark, PrimaryButton, SecondaryButton } from "./WeResumeButtons";
 
 type CardUiState =
   | "Not Connected"
@@ -127,12 +127,12 @@ export function LinkedInProfileImportSection() {
 
   const { data: linkedInStatus, refetch: refetchLinkedIn } = useQuery({
     queryKey: ["linkedin-status"],
-    queryFn: novaApi.getLinkedInStatus,
+    queryFn: weResumeApi.getLinkedInStatus,
   });
 
   const { data: importJobsData, refetch: refetchImportJobs } = useQuery({
     queryKey: ["profile-import-jobs"],
-    queryFn: novaApi.getProfileImportJobs,
+    queryFn: weResumeApi.getProfileImportJobs,
   });
 
   const latestJob = useMemo(() => {
@@ -169,7 +169,7 @@ export function LinkedInProfileImportSection() {
     setOauthConnecting(true);
     try {
       const returnUrl = Linking.createURL("auth/callback");
-      const res = await novaApi.startLinkedInOAuth(returnUrl);
+      const res = await weResumeApi.startLinkedInOAuth(returnUrl);
       if (res.requiresRedirect && res.authorizationUrl) {
         const authRes = await WebBrowser.openAuthSessionAsync(res.authorizationUrl, returnUrl);
         if (authRes.type === "cancel" || authRes.type === "dismiss") {
@@ -208,7 +208,7 @@ export function LinkedInProfileImportSection() {
           onPress: () => {
             void (async () => {
               try {
-                await novaApi.disconnectLinkedIn();
+                await weResumeApi.disconnectLinkedIn();
                 setErrorMsg(null);
                 await Promise.all([refetchLinkedIn(), invalidateAllProfileQueries()]);
               } catch (err) {
@@ -229,7 +229,7 @@ export function LinkedInProfileImportSection() {
 
     if (existingJobId) {
       try {
-        const detail = await novaApi.getProfileImportJob(existingJobId);
+        const detail = await weResumeApi.getProfileImportJob(existingJobId);
         setActiveJob(detail.job);
         setRecords(detail.records ?? []);
       } catch (err) {
@@ -273,7 +273,7 @@ export function LinkedInProfileImportSection() {
               if (!selectedFile) {
                 throw new ApiError(400, "Please choose a LinkedIn PDF file first.");
               }
-              return novaApi.uploadProfilePdfImport({
+              return weResumeApi.uploadProfilePdfImport({
                 fileUri: selectedFile.uri,
                 fileName: selectedFile.name,
                 mimeType: selectedFile.mimeType,
@@ -286,7 +286,7 @@ export function LinkedInProfileImportSection() {
               if (pastedText.trim().length < 40) {
                 throw new ApiError(400, "Please paste at least 40 characters of your LinkedIn profile text.");
               }
-              return novaApi.submitProfileTextImport({
+              return weResumeApi.submitProfileTextImport({
                 rawText: pastedText.trim(),
                 source: "linkedin_text",
                 consentAccepted: true,
@@ -312,7 +312,7 @@ export function LinkedInProfileImportSection() {
     if (!activeJob) return;
     setErrorMsg(null);
     try {
-      const res = await novaApi.updateProfileImportRecord(activeJob.id, recordId, {
+      const res = await weResumeApi.updateProfileImportRecord(activeJob.id, recordId, {
         reviewStatus: action,
       });
       setRecords((prev) => prev.map((r) => (r.id === recordId ? res.record : r)));
@@ -358,7 +358,7 @@ export function LinkedInProfileImportSection() {
         delete payloadValue.techStackText;
       }
 
-      const res = await novaApi.updateProfileImportRecord(activeJob.id, record.id, {
+      const res = await weResumeApi.updateProfileImportRecord(activeJob.id, record.id, {
         reviewStatus: "edited",
         normalizedValue: payloadValue,
       });
@@ -374,7 +374,7 @@ export function LinkedInProfileImportSection() {
     setSavingReview(true);
     setErrorMsg(null);
     try {
-      const res = await novaApi.approveProfileImportJob(activeJob.id, {
+      const res = await weResumeApi.approveProfileImportJob(activeJob.id, {
         acceptAllVerified: true,
         minConfidence: 0.7,
       });
@@ -403,7 +403,7 @@ export function LinkedInProfileImportSection() {
     setSavingReview(true);
     setErrorMsg(null);
     try {
-      const res = await novaApi.approveProfileImportJob(activeJob.id, {
+      const res = await weResumeApi.approveProfileImportJob(activeJob.id, {
         recordIds: approvedIds,
       });
       setActiveJob(res.job);
@@ -423,7 +423,7 @@ export function LinkedInProfileImportSection() {
       return;
     }
     try {
-      await novaApi.deleteProfileImportJob(activeJob.id);
+      await weResumeApi.deleteProfileImportJob(activeJob.id);
       setActiveJob(null);
       setRecords([]);
       setImportModalOpen(false);
@@ -564,7 +564,7 @@ export function LinkedInProfileImportSection() {
 
               {importing ? (
                 <View style={styles.loadingCard}>
-                  <ActivityIndicator size="large" color={novaColors.accent} />
+                  <ActivityIndicator size="large" color={weResumeColors.accent} />
                   <Text style={styles.loadingTitle}>Analyzing profile document</Text>
                   <Text style={styles.cardSub}>
                     Validating contents, parsing sections, and detecting duplicates against your profile…
@@ -837,7 +837,7 @@ export function LinkedInProfileImportSection() {
                         value={pastedText}
                         onChangeText={setPastedText}
                         placeholder="Paste your LinkedIn profile content here (at least 40 characters)..."
-                        placeholderTextColor={novaColors.textMuted}
+                        placeholderTextColor={weResumeColors.textMuted}
                         style={[styles.input, styles.textArea]}
                         textAlignVertical="top"
                       />
@@ -888,77 +888,77 @@ export function LinkedInProfileImportSection() {
 
 const styles = StyleSheet.create({
   linkedinCard: {
-    backgroundColor: novaColors.surfaceSoftTint,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surfaceSoftTint,
+    borderRadius: weResumeRadii.card,
     borderWidth: 1,
-    borderColor: novaColors.border,
+    borderColor: weResumeColors.border,
     padding: 13,
     gap: 10,
   },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
   titleCopy: { flex: 1, gap: 1 },
-  cardHeading: { fontFamily: novaFonts.semiBold, fontSize: 13, color: novaColors.textPrimary },
-  cardSub: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textSecondary, lineHeight: 16 },
-  provenanceNote: { fontFamily: novaFonts.regular, fontSize: 10.5, color: novaColors.textMuted, lineHeight: 15 },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: novaRadii.pill },
-  badgeSuccess: { backgroundColor: novaColors.successSoft },
-  badgeAccent: { backgroundColor: novaColors.accentSoft },
-  badgeDanger: { backgroundColor: novaColors.dangerSoft },
-  badgeNeutral: { backgroundColor: novaColors.surfaceRaised },
-  badgeText: { fontFamily: novaFonts.semiBold, fontSize: 9.5 },
-  badgeTextSuccess: { color: novaColors.success },
-  badgeTextAccent: { color: novaColors.accent },
-  badgeTextDanger: { color: novaColors.danger },
-  badgeTextNeutral: { color: novaColors.textSecondary },
+  cardHeading: { fontFamily: weResumeFonts.semiBold, fontSize: 13, color: weResumeColors.textPrimary },
+  cardSub: { fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.textSecondary, lineHeight: 16 },
+  provenanceNote: { fontFamily: weResumeFonts.regular, fontSize: 10.5, color: weResumeColors.textMuted, lineHeight: 15 },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: weResumeRadii.pill },
+  badgeSuccess: { backgroundColor: weResumeColors.successSoft },
+  badgeAccent: { backgroundColor: weResumeColors.accentSoft },
+  badgeDanger: { backgroundColor: weResumeColors.dangerSoft },
+  badgeNeutral: { backgroundColor: weResumeColors.surfaceRaised },
+  badgeText: { fontFamily: weResumeFonts.semiBold, fontSize: 9.5 },
+  badgeTextSuccess: { color: weResumeColors.success },
+  badgeTextAccent: { color: weResumeColors.accent },
+  badgeTextDanger: { color: weResumeColors.danger },
+  badgeTextNeutral: { color: weResumeColors.textSecondary },
   actionRow: { flexDirection: "row", gap: 8 },
   actionBtnPrimary: {
     flex: 1,
-    backgroundColor: novaColors.accent,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.accent,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingVertical: 9,
     alignItems: "center",
     justifyContent: "center",
   },
-  actionBtnPrimaryText: { fontFamily: novaFonts.semiBold, fontSize: 11.5, color: novaColors.white },
+  actionBtnPrimaryText: { fontFamily: weResumeFonts.semiBold, fontSize: 11.5, color: weResumeColors.white },
   actionBtnSecondary: {
     flex: 1,
-    backgroundColor: novaColors.surface,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.surface,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingVertical: 9,
     alignItems: "center",
     justifyContent: "center",
   },
-  actionBtnSecondaryText: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.textPrimary },
+  actionBtnSecondaryText: { fontFamily: weResumeFonts.medium, fontSize: 11.5, color: weResumeColors.textPrimary },
   actionBtnDanger: {
-    backgroundColor: novaColors.dangerSoft,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.dangerSoft,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 14,
     paddingVertical: 9,
     alignItems: "center",
     justifyContent: "center",
   },
-  actionBtnDangerText: { fontFamily: novaFonts.medium, fontSize: 11.5, color: novaColors.danger },
+  actionBtnDangerText: { fontFamily: weResumeFonts.medium, fontSize: 11.5, color: weResumeColors.danger },
   pressed: { opacity: 0.8 },
   completedBanner: {
-    backgroundColor: novaColors.successSoft,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.successSoft,
+    borderRadius: weResumeRadii.buttonSecondary,
     padding: 10,
     gap: 4,
   },
-  completedText: { fontFamily: novaFonts.medium, fontSize: 11, color: novaColors.success },
+  completedText: { fontFamily: weResumeFonts.medium, fontSize: 11, color: weResumeColors.success },
   errorBox: {
-    backgroundColor: novaColors.dangerSoft,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.dangerSoft,
+    borderRadius: weResumeRadii.buttonSecondary,
     padding: 10,
   },
-  errorText: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.danger, lineHeight: 16 },
-  linkText: { fontFamily: novaFonts.semiBold, fontSize: 12, color: novaColors.accent },
+  errorText: { fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.danger, lineHeight: 16 },
+  linkText: { fontFamily: weResumeFonts.semiBold, fontSize: 12, color: weResumeColors.accent },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(37, 25, 35, 0.45)", justifyContent: "flex-end" },
   modalSheet: {
-    backgroundColor: novaColors.background,
+    backgroundColor: weResumeColors.background,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     maxHeight: "90%",
@@ -971,124 +971,124 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: novaColors.borderSubtle,
+    borderBottomColor: weResumeColors.borderSubtle,
   },
-  modalTitle: { fontFamily: novaFonts.semiBold, fontSize: 16, color: novaColors.textPrimary },
-  modalSubtitle: { fontFamily: novaFonts.regular, fontSize: 11.5, color: novaColors.textSecondary },
+  modalTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 16, color: weResumeColors.textPrimary },
+  modalSubtitle: { fontFamily: weResumeFonts.regular, fontSize: 11.5, color: weResumeColors.textSecondary },
   modalScroll: { maxHeight: 540 },
   modalScrollContent: { padding: 20, gap: 14 },
   modeRow: { flexDirection: "row", gap: 8 },
   sourceBox: {
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surface,
+    borderRadius: weResumeRadii.card,
     borderWidth: 1,
-    borderColor: novaColors.border,
+    borderColor: weResumeColors.border,
     padding: 14,
     gap: 10,
   },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   textArea: { minHeight: 140 },
   multilineInput: { minHeight: 74 },
   consentBox: {
     flexDirection: "row",
     gap: 10,
-    backgroundColor: novaColors.surface,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.surface,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.card,
+    borderRadius: weResumeRadii.card,
     padding: 12,
     alignItems: "flex-start",
   },
-  consentBoxActive: { borderColor: novaColors.success, backgroundColor: novaColors.successSoft },
+  consentBoxActive: { borderColor: weResumeColors.success, backgroundColor: weResumeColors.successSoft },
   checkbox: {
     width: 20,
     height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: novaColors.textSecondary,
+    borderColor: weResumeColors.textSecondary,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 2,
   },
-  checkboxChecked: { backgroundColor: novaColors.success, borderColor: novaColors.success },
-  checkboxMark: { color: novaColors.white, fontFamily: novaFonts.bold, fontSize: 12 },
-  consentText: { flex: 1, fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textPrimary, lineHeight: 16 },
+  checkboxChecked: { backgroundColor: weResumeColors.success, borderColor: weResumeColors.success },
+  checkboxMark: { color: weResumeColors.white, fontFamily: weResumeFonts.bold, fontSize: 12 },
+  consentText: { flex: 1, fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.textPrimary, lineHeight: 16 },
   loadingCard: {
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surface,
+    borderRadius: weResumeRadii.card,
     padding: 24,
     alignItems: "center",
     gap: 10,
   },
   successCard: {
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surface,
+    borderRadius: weResumeRadii.card,
     padding: 20,
     gap: 12,
   },
-  loadingTitle: { fontFamily: novaFonts.semiBold, fontSize: 15, color: novaColors.textPrimary },
+  loadingTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 15, color: weResumeColors.textPrimary },
   summaryStrip: {
-    backgroundColor: novaColors.surfaceRaised,
-    borderRadius: novaRadii.buttonSecondary,
+    backgroundColor: weResumeColors.surfaceRaised,
+    borderRadius: weResumeRadii.buttonSecondary,
     padding: 11,
     gap: 4,
   },
-  summaryStripText: { fontFamily: novaFonts.semiBold, fontSize: 11.5, color: novaColors.textPrimary },
-  missingNote: { fontFamily: novaFonts.regular, fontSize: 10.5, color: novaColors.textSecondary },
+  summaryStripText: { fontFamily: weResumeFonts.semiBold, fontSize: 11.5, color: weResumeColors.textPrimary },
+  missingNote: { fontFamily: weResumeFonts.regular, fontSize: 10.5, color: weResumeColors.textSecondary },
   recordCard: {
-    backgroundColor: novaColors.surface,
-    borderRadius: novaRadii.card,
+    backgroundColor: weResumeColors.surface,
+    borderRadius: weResumeRadii.card,
     borderWidth: 1,
-    borderColor: novaColors.border,
+    borderColor: weResumeColors.border,
     padding: 13,
     gap: 6,
   },
-  recordAccepted: { borderColor: novaColors.success },
+  recordAccepted: { borderColor: weResumeColors.success },
   recordRejected: { opacity: 0.55 },
-  recordCategory: { fontFamily: novaFonts.semiBold, fontSize: 10, color: novaColors.textSecondary, textTransform: "uppercase" },
+  recordCategory: { fontFamily: weResumeFonts.semiBold, fontSize: 10, color: weResumeColors.textSecondary, textTransform: "uppercase" },
   pillRow: { flexDirection: "row", gap: 6, alignItems: "center" },
-  dupBadge: { backgroundColor: novaColors.warningSoft, borderRadius: novaRadii.pill, paddingHorizontal: 7, paddingVertical: 2 },
-  dupBadgeText: { fontFamily: novaFonts.semiBold, fontSize: 9.5, color: novaColors.warning },
-  confBadge: { backgroundColor: novaColors.surfaceRaised, borderRadius: novaRadii.pill, paddingHorizontal: 7, paddingVertical: 2 },
-  confBadgeText: { fontFamily: novaFonts.medium, fontSize: 9.5, color: novaColors.textPrimary },
-  recordTitle: { fontFamily: novaFonts.semiBold, fontSize: 13, color: novaColors.textPrimary },
-  recordSub: { fontFamily: novaFonts.regular, fontSize: 11, color: novaColors.textSecondary, lineHeight: 16 },
-  dupReason: { fontFamily: novaFonts.medium, fontSize: 10.5, color: novaColors.warning },
-  originalSnippet: { fontFamily: novaFonts.regular, fontSize: 10, color: novaColors.textMuted },
+  dupBadge: { backgroundColor: weResumeColors.warningSoft, borderRadius: weResumeRadii.pill, paddingHorizontal: 7, paddingVertical: 2 },
+  dupBadgeText: { fontFamily: weResumeFonts.semiBold, fontSize: 9.5, color: weResumeColors.warning },
+  confBadge: { backgroundColor: weResumeColors.surfaceRaised, borderRadius: weResumeRadii.pill, paddingHorizontal: 7, paddingVertical: 2 },
+  confBadgeText: { fontFamily: weResumeFonts.medium, fontSize: 9.5, color: weResumeColors.textPrimary },
+  recordTitle: { fontFamily: weResumeFonts.semiBold, fontSize: 13, color: weResumeColors.textPrimary },
+  recordSub: { fontFamily: weResumeFonts.regular, fontSize: 11, color: weResumeColors.textSecondary, lineHeight: 16 },
+  dupReason: { fontFamily: weResumeFonts.medium, fontSize: 10.5, color: weResumeColors.warning },
+  originalSnippet: { fontFamily: weResumeFonts.regular, fontSize: 10, color: weResumeColors.textMuted },
   recordActions: { flexDirection: "row", gap: 8, marginTop: 4 },
   chipBtn: {
-    borderRadius: novaRadii.actionChip,
+    borderRadius: weResumeRadii.actionChip,
     borderWidth: 1,
-    borderColor: novaColors.border,
-    backgroundColor: novaColors.surfaceSoftTint,
+    borderColor: weResumeColors.border,
+    backgroundColor: weResumeColors.surfaceSoftTint,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  chipBtnAcceptActive: { backgroundColor: novaColors.success, borderColor: novaColors.success },
-  chipBtnRejectActive: { backgroundColor: novaColors.dangerSoft, borderColor: novaColors.danger },
-  chipBtnText: { fontFamily: novaFonts.medium, fontSize: 11, color: novaColors.textPrimary },
-  chipBtnTextActive: { color: novaColors.white },
-  chipBtnRejectText: { color: novaColors.danger },
+  chipBtnAcceptActive: { backgroundColor: weResumeColors.success, borderColor: weResumeColors.success },
+  chipBtnRejectActive: { backgroundColor: weResumeColors.dangerSoft, borderColor: weResumeColors.danger },
+  chipBtnText: { fontFamily: weResumeFonts.medium, fontSize: 11, color: weResumeColors.textPrimary },
+  chipBtnTextActive: { color: weResumeColors.white },
+  chipBtnRejectText: { color: weResumeColors.danger },
   editForm: { gap: 8, marginTop: 4 },
   stickyFooter: {
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 24,
     borderTopWidth: 1,
-    borderTopColor: novaColors.borderSubtle,
-    backgroundColor: novaColors.surface,
+    borderTopColor: weResumeColors.borderSubtle,
+    backgroundColor: weResumeColors.surface,
     gap: 8,
   },
   discardBtn: { alignItems: "center", paddingVertical: 6 },
-  discardText: { fontFamily: novaFonts.medium, fontSize: 12, color: novaColors.danger },
+  discardText: { fontFamily: weResumeFonts.medium, fontSize: 12, color: weResumeColors.danger },
 });

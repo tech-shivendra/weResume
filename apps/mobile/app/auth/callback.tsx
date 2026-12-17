@@ -2,10 +2,10 @@ import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text } from "react-native";
-import { PrimaryButton } from "../../src/components/NovaButtons";
-import { NovaScreen } from "../../src/components/NovaScreen";
+import { PrimaryButton } from "../../src/components/WeResumeButtons";
+import { WeResumeScreen } from "../../src/components/WeResumeScreen";
 import { completeAuthCallbackUrl } from "../../src/lib/supabase";
-import { novaColors, novaFonts } from "../../src/theme/tokens";
+import { weResumeColors, weResumeFonts } from "../../src/theme/tokens";
 
 export default function AuthCallbackScreen() {
   const router = useRouter();
@@ -42,7 +42,7 @@ export default function AuthCallbackScreen() {
   }, [url, router]);
 
   return (
-    <NovaScreen scroll={false} contentStyle={styles.center}>
+    <WeResumeScreen scroll={false} contentStyle={styles.center}>
         {errorMsg ? (
           <>
             <Text style={styles.title}>Sign-in incomplete</Text>
@@ -51,12 +51,12 @@ export default function AuthCallbackScreen() {
           </>
         ) : (
           <>
-            <ActivityIndicator size="large" color={novaColors.accent} />
+            <ActivityIndicator size="large" color={weResumeColors.accent} />
             <Text style={styles.title}>Completing sign-in...</Text>
             <Text style={styles.subtitle}>Verifying your WeResume session.</Text>
           </>
         )}
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
@@ -69,16 +69,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   title: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 20,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
     textAlign: "center",
   },
   subtitle: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
     textAlign: "center",
   },
 });

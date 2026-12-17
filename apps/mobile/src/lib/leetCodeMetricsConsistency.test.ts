@@ -53,10 +53,10 @@ vi.mock("react-native", () => ({
   View: "View",
 }));
 
-vi.mock("../components/NovaButtons", () => ({ SecondaryButton: "SecondaryButton" }));
-vi.mock("../components/NovaCard", () => ({ NovaCard: "NovaCard", NovaEyebrow: "NovaEyebrow" }));
+vi.mock("../components/WeResumeButtons", () => ({ SecondaryButton: "SecondaryButton" }));
+vi.mock("../components/WeResumeCard", () => ({ WeResumeCard: "WeResumeCard", WeResumeEyebrow: "WeResumeEyebrow" }));
 vi.mock("../theme/tokens", () => ({
-  novaColors: {
+  weResumeColors: {
     accent: "#e96858",
     white: "#fff",
     surface: "#fff",
@@ -72,12 +72,12 @@ vi.mock("../theme/tokens", () => ({
     warning: "#c98528",
     warningSoft: "#fbf2e3",
   },
-  novaFonts: { regular: "Poppins", medium: "Poppins", semiBold: "Poppins", bold: "Poppins" },
-  novaRadii: { card: 16, buttonSecondary: 12, actionChip: 8, pill: 999 },
+  weResumeFonts: { regular: "Poppins", medium: "Poppins", semiBold: "Poppins", bold: "Poppins" },
+  weResumeRadii: { card: 16, buttonSecondary: 12, actionChip: 8, pill: 999 },
 }));
 vi.mock("../services/apiClient", () => ({
   ApiError: class ApiError extends Error {},
-  novaApi: {
+  weResumeApi: {
     getGitHubRepositories: vi.fn(),
     getCareerProfile: vi.fn(),
     syncGitHubRepositories: vi.fn(),

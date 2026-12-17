@@ -1,6 +1,6 @@
 import React from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { novaColors, novaFonts } from "../src/theme/tokens";
+import { weResumeColors, weResumeFonts } from "../src/theme/tokens";
 
 /**
  * Explicit Expo Router root entry (`/`).
@@ -11,7 +11,7 @@ export default function RootIndexScreen() {
   return (
     <View style={styles.container}>
       <Text style={styles.wordmark}>WeResume</Text>
-      <ActivityIndicator color={novaColors.accent} size="large" style={styles.spinner} />
+      <ActivityIndicator color={weResumeColors.accent} size="large" style={styles.spinner} />
       <Text style={styles.caption}>Restoring your workspace...</Text>
     </View>
   );
@@ -20,15 +20,15 @@ export default function RootIndexScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: novaColors.background,
+    backgroundColor: weResumeColors.background,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
   },
   wordmark: {
-    fontFamily: novaFonts.bold,
+    fontFamily: weResumeFonts.bold,
     fontSize: 28,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
     letterSpacing: -0.5,
   },
   spinner: {
@@ -36,8 +36,8 @@ const styles = StyleSheet.create({
   },
   caption: {
     marginTop: 12,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 13,
-    color: novaColors.textMuted,
+    color: weResumeColors.textMuted,
   },
 });

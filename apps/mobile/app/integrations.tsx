@@ -6,13 +6,13 @@ import React, { useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GitHubAndLeetCodeDashboards } from "../src/components/GitHubAndLeetCodeDashboards";
 import { IntegrationsHubIllustration } from "../src/components/IntegrationsHubIllustration";
-import { PlatformMark, PrimaryButton, SecondaryButton } from "../src/components/NovaButtons";
-import { NovaEyebrow, NovaHeadline, NovaSubtitle } from "../src/components/NovaCard";
-import { NovaScreen } from "../src/components/NovaScreen";
+import { PlatformMark, PrimaryButton, SecondaryButton } from "../src/components/WeResumeButtons";
+import { WeResumeEyebrow, WeResumeHeadline, WeResumeSubtitle } from "../src/components/WeResumeCard";
+import { WeResumeScreen } from "../src/components/WeResumeScreen";
 import { invalidateGitHubDashboardQueries } from "../src/lib/dashboardCacheSync";
 import { runGuardedUiAction } from "../src/lib/uiError";
-import { ApiError, novaApi } from "../src/services/apiClient";
-import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
+import { ApiError, weResumeApi } from "../src/services/apiClient";
+import { weResumeColors, weResumeFonts, weResumeRadii } from "../src/theme/tokens";
 
 export default function IntegrationsScreen() {
   const router = useRouter();
@@ -35,7 +35,7 @@ export default function IntegrationsScreen() {
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["integrations"],
-    queryFn: novaApi.getIntegrations,
+    queryFn: weResumeApi.getIntegrations,
   });
 
   async function handleSyncAll() {
@@ -47,7 +47,7 @@ export default function IntegrationsScreen() {
       showAlert: Alert.alert,
       fallbackMessage: "Could not sync connected profiles right now.",
       action: async () => {
-        const res = await novaApi.syncAllAccounts();
+        const res = await weResumeApi.syncAllAccounts();
         await invalidateGitHubDashboardQueries(queryClient);
         return res;
       },
@@ -103,7 +103,7 @@ export default function IntegrationsScreen() {
         };
       }
 
-      const res = await novaApi.connectIntegration(selected.provider, payload);
+      const res = await weResumeApi.connectIntegration(selected.provider, payload);
       if (res.requiresRedirect && res.authorizationUrl) {
         await WebBrowser.openAuthSessionAsync(res.authorizationUrl, returnUrl);
       }
@@ -121,13 +121,13 @@ export default function IntegrationsScreen() {
   const comingSoon = data?.comingSoon ?? [];
 
   return (
-    <NovaScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
+    <WeResumeScreen refreshing={isRefetching} onRefresh={() => void refetch()}>
       <Pressable onPress={() => router.back()}>
         <Text style={styles.backLink}>‹  Back</Text>
       </Pressable>
 
-      <NovaHeadline>Bring your tools together</NovaHeadline>
-      <NovaSubtitle>Connect once. Skills, repos, and coding stats auto-update across your profile.</NovaSubtitle>
+      <WeResumeHeadline>Bring your tools together</WeResumeHeadline>
+      <WeResumeSubtitle>Connect once. Skills, repos, and coding stats auto-update across your profile.</WeResumeSubtitle>
 
       {syncBanner ? <Text style={styles.syncBannerText}>{syncBanner}</Text> : null}
       {syncError ? <Text style={styles.errorText}>{syncError}</Text> : null}
@@ -143,11 +143,11 @@ export default function IntegrationsScreen() {
 
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Explore apps</Text>
-        <NovaEyebrow>{`${integrations.length || 8} AVAILABLE`}</NovaEyebrow>
+        <WeResumeEyebrow>{`${integrations.length || 8} AVAILABLE`}</WeResumeEyebrow>
       </View>
 
       {isLoading ? (
-        <ActivityIndicator color={novaColors.accent} />
+        <ActivityIndicator color={weResumeColors.accent} />
       ) : (
         <View style={styles.grid}>
           {integrations.map((item) => {
@@ -216,7 +216,7 @@ export default function IntegrationsScreen() {
         <>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Roadmap integrations</Text>
-            <NovaEyebrow>COMING SOON</NovaEyebrow>
+            <WeResumeEyebrow>COMING SOON</WeResumeEyebrow>
           </View>
           <View style={styles.grid}>
             {comingSoon.map((cs) => (
@@ -226,12 +226,12 @@ export default function IntegrationsScreen() {
                     width: 34,
                     height: 34,
                     borderRadius: 10,
-                    backgroundColor: cs.badgeColor ?? novaColors.surfaceRaised,
+                    backgroundColor: cs.badgeColor ?? weResumeColors.surfaceRaised,
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <Text style={{ color: cs.badgeTextColor ?? "#fff", fontFamily: novaFonts.bold, fontSize: 12 }}>
+                  <Text style={{ color: cs.badgeTextColor ?? "#fff", fontFamily: weResumeFonts.bold, fontSize: 12 }}>
                     {cs.shortCode}
                   </Text>
                 </View>
@@ -276,7 +276,7 @@ export default function IntegrationsScreen() {
                       ? "GitHub username (e.g. octocat) or OAuth"
                       : `${selected.displayName} username or profile URL`
                   }
-                  placeholderTextColor={novaColors.textMuted}
+                  placeholderTextColor={weResumeColors.textMuted}
                   autoCapitalize="none"
                   style={styles.input}
                 />
@@ -297,8 +297,8 @@ export default function IntegrationsScreen() {
                         height: 18,
                         borderRadius: 5,
                         borderWidth: 1.5,
-                        borderColor: includePrivateRepos ? novaColors.success : novaColors.textSecondary,
-                        backgroundColor: includePrivateRepos ? novaColors.success : "transparent",
+                        borderColor: includePrivateRepos ? weResumeColors.success : weResumeColors.textSecondary,
+                        backgroundColor: includePrivateRepos ? weResumeColors.success : "transparent",
                         alignItems: "center",
                         justifyContent: "center",
                       }}
@@ -318,7 +318,7 @@ export default function IntegrationsScreen() {
                         value={solvedCount}
                         onChangeText={setSolvedCount}
                         placeholder="Total solved count"
-                        placeholderTextColor={novaColors.textMuted}
+                        placeholderTextColor={weResumeColors.textMuted}
                         keyboardType="number-pad"
                         style={[styles.input, styles.halfInput]}
                       />
@@ -326,7 +326,7 @@ export default function IntegrationsScreen() {
                         value={rating}
                         onChangeText={setRating}
                         placeholder="Contest rating"
-                        placeholderTextColor={novaColors.textMuted}
+                        placeholderTextColor={weResumeColors.textMuted}
                         keyboardType="number-pad"
                         style={[styles.input, styles.halfInput]}
                       />
@@ -337,7 +337,7 @@ export default function IntegrationsScreen() {
                           value={easySolved}
                           onChangeText={setEasySolved}
                           placeholder="Easy"
-                          placeholderTextColor={novaColors.textMuted}
+                          placeholderTextColor={weResumeColors.textMuted}
                           keyboardType="number-pad"
                           style={[styles.input, styles.halfInput]}
                         />
@@ -345,7 +345,7 @@ export default function IntegrationsScreen() {
                           value={mediumSolved}
                           onChangeText={setMediumSolved}
                           placeholder="Medium"
-                          placeholderTextColor={novaColors.textMuted}
+                          placeholderTextColor={weResumeColors.textMuted}
                           keyboardType="number-pad"
                           style={[styles.input, styles.halfInput]}
                         />
@@ -353,7 +353,7 @@ export default function IntegrationsScreen() {
                           value={hardSolved}
                           onChangeText={setHardSolved}
                           placeholder="Hard"
-                          placeholderTextColor={novaColors.textMuted}
+                          placeholderTextColor={weResumeColors.textMuted}
                           keyboardType="number-pad"
                           style={[styles.input, styles.halfInput]}
                         />
@@ -361,7 +361,7 @@ export default function IntegrationsScreen() {
                           value={ranking}
                           onChangeText={setRanking}
                           placeholder="Rank"
-                          placeholderTextColor={novaColors.textMuted}
+                          placeholderTextColor={weResumeColors.textMuted}
                           keyboardType="number-pad"
                           style={[styles.input, styles.halfInput]}
                         />
@@ -398,15 +398,15 @@ export default function IntegrationsScreen() {
           </View>
         </View>
       </Modal>
-    </NovaScreen>
+    </WeResumeScreen>
   );
 }
 
 const styles = StyleSheet.create({
   backLink: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12.5,
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   sectionHeader: {
     flexDirection: "row",
@@ -414,9 +414,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   sectionTitle: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 16,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   grid: {
     flexDirection: "row",
@@ -427,10 +427,10 @@ const styles = StyleSheet.create({
     flexBasis: "47%",
     flexGrow: 1,
     minWidth: 144,
-    backgroundColor: novaColors.surfaceCardAlt,
-    borderColor: novaColors.borderSubtle,
+    backgroundColor: weResumeColors.surfaceCardAlt,
+    borderColor: weResumeColors.borderSubtle,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonPrimary,
+    borderRadius: weResumeRadii.buttonPrimary,
     padding: 9,
     flexDirection: "row",
     alignItems: "center",
@@ -442,38 +442,38 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   appName: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 11.5,
     lineHeight: 15,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   actionPill: {
     alignSelf: "flex-start",
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: novaRadii.actionChip,
+    borderRadius: weResumeRadii.actionChip,
   },
   pillDefault: {
-    backgroundColor: novaColors.accentSoft,
+    backgroundColor: weResumeColors.accentSoft,
   },
   pillConnected: {
-    backgroundColor: novaColors.successSoft,
+    backgroundColor: weResumeColors.successSoft,
   },
   pillPending: {
-    backgroundColor: novaColors.warningSoft,
+    backgroundColor: weResumeColors.warningSoft,
   },
   actionText: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 10,
   },
   textDefault: {
-    color: novaColors.accent,
+    color: weResumeColors.accent,
   },
   textConnected: {
-    color: novaColors.success,
+    color: weResumeColors.success,
   },
   textPending: {
-    color: novaColors.warning,
+    color: weResumeColors.warning,
   },
   modalBackdrop: {
     flex: 1,
@@ -481,7 +481,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalCard: {
-    backgroundColor: novaColors.surface,
+    backgroundColor: weResumeColors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
@@ -498,32 +498,32 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   modalLabel: {
-    fontFamily: novaFonts.semiBold,
+    fontFamily: weResumeFonts.semiBold,
     fontSize: 12,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   modalBody: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12,
     lineHeight: 18,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   noticeText: {
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 11,
     lineHeight: 16,
-    color: novaColors.textSecondary,
+    color: weResumeColors.textSecondary,
   },
   input: {
-    backgroundColor: novaColors.background,
-    borderColor: novaColors.border,
+    backgroundColor: weResumeColors.background,
+    borderColor: weResumeColors.border,
     borderWidth: 1,
-    borderRadius: novaRadii.buttonSecondary,
+    borderRadius: weResumeRadii.buttonSecondary,
     paddingHorizontal: 13,
     paddingVertical: 11,
-    fontFamily: novaFonts.regular,
+    fontFamily: weResumeFonts.regular,
     fontSize: 12.5,
-    color: novaColors.textPrimary,
+    color: weResumeColors.textPrimary,
   },
   optionalRow: {
     flexDirection: "row",
@@ -533,13 +533,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   errorText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 11.5,
-    color: novaColors.danger,
+    color: weResumeColors.danger,
   },
   syncBannerText: {
-    fontFamily: novaFonts.medium,
+    fontFamily: weResumeFonts.medium,
     fontSize: 12,
-    color: novaColors.success,
+    color: weResumeColors.success,
   },
 });
