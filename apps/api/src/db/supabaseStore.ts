@@ -44,7 +44,7 @@ import type {
   JobProviderSource,
   JobRemoteType,
   KnowledgeNodeRecord,
-  NovaStore,
+  WeResumeStore,
   OAuthStateRecord,
   ProfileImportJobRecord,
   ProfileImportRecordRow,
@@ -66,7 +66,7 @@ function must<T>(res: { data: T; error: { message: string } | null }): NonNullab
   return res.data as NonNullable<T>;
 }
 
-export class SupabaseNovaStore implements NovaStore {
+export class SupabaseWeResumeStore implements WeResumeStore {
   private admin: SupabaseClient;
   private ephemeralOAuthStates = new Map<string, OAuthStateRecord>();
 

@@ -2,6 +2,11 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
 import { novaApi } from "../services/apiClient";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
+import {
+  isPermanentAuthRejection,
+  refreshSupabaseSessionSingleFlight,
+  type RefreshAttemptResult,
+} from "./startupSession";
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? "";
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? "";
@@ -60,14 +65,21 @@ export async function finalizeAuthenticatedSession(params: {
   refreshToken?: string | null;
   fallbackUser?: MobileUserProfile | null;
 }): Promise<void> {
-  const { setSession } = useAuthStore.getState();
-  await setSession(params.accessToken, params.fallbackUser ?? null, params.refreshToken ?? null);
+  const store = useAuthStore.getState();
+  await store.setSession(params.accessToken, null, params.refreshToken ?? null);
+
+  let resolvedAuthUserId: string | null = params.fallbackUser?.id ?? null;
+  let resolvedAuthEmail: string | null = params.fallbackUser?.email ?? null;
 
   const client = createAuthedSupabaseClient(params.accessToken);
   if (client) {
     try {
       const { data } = await client.auth.getUser(params.accessToken);
       const authUser = data.user;
+      if (authUser) {
+        resolvedAuthUserId = authUser.id;
+        resolvedAuthEmail = authUser.email ?? resolvedAuthEmail;
+      }
       const isLinkedInUser =
         authUser?.app_metadata?.provider === "linkedin_oidc" ||
         authUser?.identities?.some((id) => id.provider === "linkedin_oidc");
@@ -101,9 +113,31 @@ export async function finalizeAuthenticatedSession(params: {
 
   try {
     const me = await novaApi.getMe();
-    await setSession(params.accessToken, me.profile, params.refreshToken ?? null);
+    await store.setSession(params.accessToken, me.profile, params.refreshToken ?? null, { verifiedProfile: true });
+    return;
   } catch {
-    // Preserve Supabase session if the optional local/remote Express API isn't reachable yet.
+    // Fall back to direct Supabase profiles lookup before trusting new-user defaults
+  }
+
+  try {
+    const loaded = await loadOnboardingViaSupabase({
+      accessToken: params.accessToken,
+      userId: resolvedAuthUserId,
+      email: resolvedAuthEmail,
+    });
+    if (loaded?.profile) {
+      const hasPersistedCompletion = loaded.profile.onboardingCompletedAt !== null || !params.fallbackUser;
+      await store.setSession(params.accessToken, loaded.profile, params.refreshToken ?? null, {
+        verifiedProfile: hasPersistedCompletion || Boolean(loaded.profile.id),
+      });
+      return;
+    }
+  } catch {
+    // Fall back to minimal verified auth user object only if profile lookup failed cleanly
+  }
+
+  if (params.fallbackUser) {
+    await store.setSession(params.accessToken, params.fallbackUser, params.refreshToken ?? null);
   }
 }
 
@@ -230,18 +264,23 @@ function createAuthedSupabaseClient(accessToken: string): SupabaseClient | null 
   });
 }
 
-export async function resolveAuthedSupabaseContext(): Promise<{
+export async function resolveAuthedSupabaseContext(override?: {
+  accessToken?: string | null;
+  userId?: string | null;
+  email?: string | null;
+}): Promise<{
   client: SupabaseClient;
   userId: string;
   email: string | null;
 } | null> {
-  const { accessToken, user } = useAuthStore.getState();
+  const { accessToken: storeToken, user } = useAuthStore.getState();
+  const accessToken = override?.accessToken ?? storeToken;
   if (!accessToken) return null;
   const client = createAuthedSupabaseClient(accessToken);
   if (!client) return null;
 
-  let userId = user?.id ?? null;
-  let email = user?.email ?? null;
+  let userId = override?.userId ?? user?.id ?? null;
+  let email = override?.email ?? user?.email ?? null;
   if (!userId) {
     const { data, error } = await client.auth.getUser(accessToken);
     if (error || !data.user) return null;
@@ -250,6 +289,59 @@ export async function resolveAuthedSupabaseContext(): Promise<{
   }
 
   return { client, userId, email };
+}
+
+export async function verifySupabaseUserToken(
+  accessToken: string,
+): Promise<{ userId: string | null; permanentlyInvalid?: boolean; error?: string }> {
+  const client = getMobileSupabaseClient();
+  if (!client) {
+    return { userId: null, error: "Supabase client unavailable." };
+  }
+  const { data, error } = await client.auth.getUser(accessToken);
+  if (data.user?.id) {
+    return { userId: data.user.id };
+  }
+  if (error) {
+    return {
+      userId: null,
+      permanentlyInvalid: isPermanentAuthRejection({
+        status: (error as { status?: number }).status ?? null,
+        message: error.message,
+      }),
+      error: error.message,
+    };
+  }
+  return { userId: null, permanentlyInvalid: true, error: "User session missing." };
+}
+
+export async function refreshSupabaseSessionSafely(refreshToken: string): Promise<RefreshAttemptResult> {
+  return refreshSupabaseSessionSingleFlight(refreshToken, async (token) => {
+    const client = getMobileSupabaseClient();
+    if (!client) {
+      return { session: null, permanentlyInvalid: false, error: "Supabase client unavailable." };
+    }
+    const { data, error } = await client.auth.refreshSession({ refresh_token: token });
+    if (data.session?.access_token && data.user?.id) {
+      return {
+        session: {
+          accessToken: data.session.access_token,
+          refreshToken: data.session.refresh_token ?? token,
+          userId: data.user.id,
+        },
+        permanentlyInvalid: false,
+      };
+    }
+    const msg = error?.message || "Could not refresh Supabase session.";
+    return {
+      session: null,
+      permanentlyInvalid: isPermanentAuthRejection({
+        status: (error as { status?: number } | null)?.status ?? null,
+        message: msg,
+      }),
+      error: msg,
+    };
+  });
 }
 
 export function mapSupabaseProfileRow(row: Record<string, any>, fallbackEmail?: string | null): MobileUserProfile {
@@ -264,20 +356,36 @@ export function mapSupabaseProfileRow(row: Record<string, any>, fallbackEmail?: 
   };
 }
 
-export async function loadOnboardingViaSupabase(): Promise<{
+export async function loadOnboardingViaSupabase(override?: {
+  accessToken?: string | null;
+  userId?: string | null;
+  email?: string | null;
+}): Promise<{
   profile: MobileUserProfile;
   preferences: Record<string, unknown>;
 } | null> {
-  const ctx = await resolveAuthedSupabaseContext();
+  const ctx = await resolveAuthedSupabaseContext(override);
   if (!ctx) return null;
 
-  const [{ data: profileRow }, { data: prefsRow }] = await Promise.all([
+  const [{ data: profileRow, error: profileError }, { data: prefsRow }] = await Promise.all([
     ctx.client.from("profiles").select("*").eq("id", ctx.userId).maybeSingle(),
     ctx.client.from("user_preferences").select("*").eq("user_id", ctx.userId).maybeSingle(),
   ]);
 
-  const fallbackProfile =
-    useAuthStore.getState().user ?? {
+  if (profileError) {
+    throw new Error(profileError.message || "Could not load user profile from Supabase.");
+  }
+
+  const state = useAuthStore.getState();
+  const preservedCached =
+    state.cachedVerifiedProfile && state.cachedVerifiedProfile.id === ctx.userId
+      ? state.cachedVerifiedProfile
+      : null;
+  const inMemory = state.user && state.user.id === ctx.userId ? state.user : null;
+
+  const newUserFallback: MobileUserProfile =
+    inMemory ??
+    preservedCached ?? {
       id: ctx.userId,
       fullName: null,
       email: ctx.email,
@@ -288,7 +396,7 @@ export async function loadOnboardingViaSupabase(): Promise<{
     };
 
   return {
-    profile: profileRow ? mapSupabaseProfileRow(profileRow, ctx.email) : fallbackProfile,
+    profile: profileRow ? mapSupabaseProfileRow(profileRow, ctx.email) : newUserFallback,
     preferences: prefsRow
       ? {
           targetRole: prefsRow.target_role,
@@ -365,5 +473,7 @@ export async function saveOnboardingViaSupabase(input: {
 
   await ctx.client.from("career_profiles").upsert({ user_id: ctx.userId }, { onConflict: "user_id" });
 
-  return mapSupabaseProfileRow(savedProfile, ctx.email);
+  const mapped = mapSupabaseProfileRow(savedProfile, ctx.email);
+  await useAuthStore.getState().setVerifiedProfile?.(mapped);
+  return mapped;
 }

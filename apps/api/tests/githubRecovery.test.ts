@@ -3,8 +3,8 @@ import { describe, expect, it, afterEach, beforeEach, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { GitHubConnector } from "../src/connectors/github.js";
 import { getStore, setStoreForTesting } from "../src/db/index.js";
-import { SqliteNovaStore } from "../src/db/sqliteStore.js";
-import { SupabaseNovaStore } from "../src/db/supabaseStore.js";
+import { SqliteWeResumeStore } from "../src/db/sqliteStore.js";
+import { SupabaseWeResumeStore } from "../src/db/supabaseStore.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { githubRestGet } from "../src/lib/githubApi.js";
 import { discoverAndPersistGitHubRepositories } from "../src/services/githubIntelligenceService.js";
@@ -111,17 +111,17 @@ function createFakeConnectedAccountsSupabaseClient() {
 
 describe("Stage 8C-1: GitHub Integration Recovery & Regression Tests", () => {
   beforeEach(() => {
-    setStoreForTesting(new SqliteNovaStore(":memory:"));
+    setStoreForTesting(new SqliteWeResumeStore(":memory:"));
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  describe("Fix 1: SupabaseNovaStore.upsertConnectedAccount partial update preservation", () => {
+  describe("Fix 1: SupabaseWeResumeStore.upsertConnectedAccount partial update preservation", () => {
     it("preserves omitted fields, clears on explicit null, replaces empty collections, and isolates users", async () => {
       const { client } = createFakeConnectedAccountsSupabaseClient();
-      const supaStore = new SupabaseNovaStore(client);
+      const supaStore = new SupabaseWeResumeStore(client);
 
       const initialSyncAt = "2026-12-05T11:32:21.000Z";
       const created = await supaStore.upsertConnectedAccount("user-a", {
@@ -270,7 +270,7 @@ describe("Stage 8C-1: GitHub Integration Recovery & Regression Tests", () => {
   describe("Fix 2 & Fix 4: Sync error identity preservation, missing handle guard, and GitHub Intelligence", () => {
     it("preserves handle & metadata on 403 rate limit and queues retry instead of requiring reconnect", async () => {
       const store = getStore();
-      const user = await store.createOrGetLocalUser("gh-sync-rate@nova.test", "Sync Tester", null);
+      const user = await store.createOrGetLocalUser("gh-sync-rate@weresume.test", "Sync Tester", null);
       const account = await store.upsertConnectedAccount(user.id, {
         provider: "github",
         externalUserId: "8811",
@@ -306,7 +306,7 @@ describe("Stage 8C-1: GitHub Integration Recovery & Regression Tests", () => {
 
     it("guards missing public_handle without making HTTP requests and preserves OAuth credentials on transient error", async () => {
       const store = getStore();
-      const user = await store.createOrGetLocalUser("gh-missing@nova.test", "Missing Handle", null);
+      const user = await store.createOrGetLocalUser("gh-missing@weresume.test", "Missing Handle", null);
       const account = await store.upsertConnectedAccount(user.id, {
         provider: "github",
         usernameOrUrl: null,
@@ -336,7 +336,7 @@ describe("Stage 8C-1: GitHub Integration Recovery & Regression Tests", () => {
       expect(updatedAcc?.metadata).toEqual({ publicRepos: 12 });
 
       // Invalid/undecryptable OAuth credential throws clean reconnect error without deleting row
-      const oauthUser = await store.createOrGetLocalUser("gh-oauth@nova.test", "OAuth User", null);
+      const oauthUser = await store.createOrGetLocalUser("gh-oauth@weresume.test", "OAuth User", null);
       const oauthAcc = await store.upsertConnectedAccount(oauthUser.id, {
         provider: "github",
         externalUserId: "9922",
@@ -365,8 +365,8 @@ describe("Stage 8C-1: GitHub Integration Recovery & Regression Tests", () => {
 
     it("prevents repository deletion on transient error, prevents duplicates, and isolates repository ownership", async () => {
       const store = getStore();
-      const userA = await store.createOrGetLocalUser("repo-owner-a@nova.test", "Owner A", null);
-      const userB = await store.createOrGetLocalUser("repo-owner-b@nova.test", "Owner B", null);
+      const userA = await store.createOrGetLocalUser("repo-owner-a@weresume.test", "Owner A", null);
+      const userB = await store.createOrGetLocalUser("repo-owner-b@weresume.test", "Owner B", null);
 
       await store.upsertConnectedAccount(userA.id, {
         provider: "github",
@@ -488,7 +488,7 @@ describe("Stage 8C-1: GitHub Integration Recovery & Regression Tests", () => {
   describe("Fix 5: Repository count, freshness, and project evidence separation", () => {
     it("marks cached coding_stats repository count as stale when persisted repos are 0 and keeps GitHub excluded from solved problems", async () => {
       const store = getStore();
-      const user = await store.createOrGetLocalUser("metrics-sep@nova.test", "Metric Tester", null);
+      const user = await store.createOrGetLocalUser("metrics-sep@weresume.test", "Metric Tester", null);
       await store.upsertConnectedAccount(user.id, {
         provider: "github",
         usernameOrUrl: null,

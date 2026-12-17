@@ -212,7 +212,7 @@ export default function SignInScreen() {
       }
 
       const res = await novaApi.verifyEmailOtp(normalizedEmail, cleanCode, cleanName || undefined);
-      await setSession(res.accessToken, res.user, res.refreshToken ?? null);
+      await setSession(res.accessToken, res.user, res.refreshToken ?? null, { verifiedProfile: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Invalid or expired verification code.");
     } finally {

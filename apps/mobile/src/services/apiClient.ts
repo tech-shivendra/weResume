@@ -8,6 +8,7 @@ import {
   resolveApiTimeoutMs,
 } from "../lib/apiUrlSafety";
 import { CloudBackendError, type ApiCapabilityStatus } from "../lib/cloudCapabilities";
+import { refreshSupabaseSessionSingleFlight } from "../lib/startupSession";
 import { getMobileSupabaseClient, isSupabaseConfigured } from "../lib/supabase";
 import { handleSupabaseCloudFallback } from "../lib/supabaseCloudBackend";
 import { useAuthStore, type MobileUserProfile } from "../stores/authStore";
@@ -91,7 +92,7 @@ export function formatConnectivityError(err: unknown): {
     if (err.status === 0 || err.status >= 502) {
       return {
         state: "Server unavailable",
-        message: "Unable to reach the weResume backend service. Please retry shortly.",
+        message: "Unable to reach the WeResume backend service. Please retry shortly.",
       };
     }
     return {
@@ -156,7 +157,7 @@ export async function apiRequest<T>(
   if (!baseUrl) {
     throw new ApiError(
       503,
-      "weResume production API server URL is not configured yet.",
+      "WeResume production API server URL is not configured yet.",
       "BACKEND_UNCONFIGURED",
     );
   }
@@ -219,7 +220,9 @@ export async function apiRequest<T>(
             refreshToken?: string;
             user: MobileUserProfile;
           };
-          await setSession(parsed.accessToken, parsed.user, parsed.refreshToken ?? refreshToken);
+          await setSession(parsed.accessToken, parsed.user, parsed.refreshToken ?? refreshToken, {
+            verifiedProfile: true,
+          });
           refreshed = true;
         }
       } catch {
@@ -229,12 +232,29 @@ export async function apiRequest<T>(
       if (!refreshed && isSupabaseConfigured()) {
         const sb = getMobileSupabaseClient();
         if (sb) {
-          const { data } = await sb.auth.refreshSession({ refresh_token: refreshToken });
-          if (data.session) {
+          const refreshRes = await refreshSupabaseSessionSingleFlight(refreshToken, async (tok) => {
+            const { data, error } = await sb.auth.refreshSession({ refresh_token: tok });
+            if (data.session?.access_token && data.user?.id) {
+              return {
+                session: {
+                  accessToken: data.session.access_token,
+                  refreshToken: data.session.refresh_token ?? tok,
+                  userId: data.user.id,
+                },
+                permanentlyInvalid: false,
+              };
+            }
+            return {
+              session: null,
+              permanentlyInvalid: false,
+              error: error?.message,
+            };
+          });
+          if (refreshRes.session) {
             await setSession(
-              data.session.access_token,
+              refreshRes.session.accessToken,
               useAuthStore.getState().user,
-              data.session.refresh_token ?? refreshToken,
+              refreshRes.session.refreshToken ?? refreshToken,
             );
             refreshed = true;
           }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { env } from "../src/config/env.js";
 import { getStore, setStoreForTesting } from "../src/db/index.js";
-import { SqliteNovaStore } from "../src/db/sqliteStore.js";
+import { SqliteWeResumeStore } from "../src/db/sqliteStore.js";
 import { clearLinkedInJwksCache, verifyLinkedInIdToken } from "../src/lib/linkedinOidc.js";
 import { setProfileExtractorOverride } from "../src/services/profileImportService.js";
 
@@ -55,7 +55,7 @@ describe("Hybrid LinkedIn OIDC & AI Profile Import Engine", () => {
   const originalRedirectUri = env.linkedinRedirectUri;
 
   beforeEach(() => {
-    setStoreForTesting(new SqliteNovaStore(":memory:"));
+    setStoreForTesting(new SqliteWeResumeStore(":memory:"));
     clearLinkedInJwksCache();
     setProfileExtractorOverride(null);
     env.linkedinClientId = "test-linkedin-client-id";
@@ -83,7 +83,7 @@ describe("Hybrid LinkedIn OIDC & AI Profile Import Engine", () => {
   }
 
   it("1-5. handles LinkedIn OAuth start, state/nonce JWKS verification, status, and disconnect", async () => {
-    const user = await authenticateUser("oidc@nova.test", "Asha Rao");
+    const user = await authenticateUser("oidc@weresume.test", "Asha Rao");
 
     const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
     const jwk = publicKey.export({ format: "jwk" }) as crypto.JsonWebKey;
@@ -257,8 +257,8 @@ describe("Hybrid LinkedIn OIDC & AI Profile Import Engine", () => {
   });
 
   it("6-17. runs independent PDF & text import, handles invalid PDF/AI JSON, detects duplicates, edits, approves, persists into Resume Builder, enforces ownership & deletes", async () => {
-    const userA = await authenticateUser("import-a@nova.test", "Riya Kapoor");
-    const userB = await authenticateUser("import-b@nova.test", "Vikram Jain");
+    const userA = await authenticateUser("import-a@weresume.test", "Riya Kapoor");
+    const userB = await authenticateUser("import-b@weresume.test", "Vikram Jain");
 
     // Pre-populate one existing skill and one experience on User A to test duplicate detection
     await request(app)

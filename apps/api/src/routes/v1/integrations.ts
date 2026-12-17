@@ -88,9 +88,9 @@ router.get("/:provider/callback", async (req, res, next) => {
 
     res.status(200).send(`<!DOCTYPE html>
 <html><body style="font-family:sans-serif;background:#f7f2e9;color:#251923;padding:40px;text-align:center;">
-  <h2>${provider.toUpperCase()} connected to weResume</h2>
+  <h2>${provider.toUpperCase()} connected to WeResume</h2>
   <p>Initial sync status: <strong>${syncJob.status}</strong> (${syncJob.recordsSynced} record(s)).</p>
-  <p>You can close this window and return to the weResume app.</p>
+  <p>You can close this window and return to the WeResume app.</p>
 </body></html>`);
   } catch (err) {
     next(err);

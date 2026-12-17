@@ -74,9 +74,9 @@ export function ApiServerModal({ visible, onClose, onSaved }: ApiServerModalProp
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={styles.title}>weResume API Server</Text>
+          <Text style={styles.title}>WeResume API Server</Text>
           <Text style={styles.body}>
-            Enter your deployed weResume HTTPS API URL (or reset to the built-in production server).
+            Enter your deployed WeResume HTTPS API URL (or reset to the built-in production server).
           </Text>
           <TextInput
             value={serverUrlDraft}

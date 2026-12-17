@@ -73,7 +73,7 @@ export async function fetchAdzunaJobs(options: AdzunaFetchOptions = {}): Promise
   try {
     const res = await fetchImpl(url.toString(), {
       method: "GET",
-      headers: { Accept: "application/json", "User-Agent": "weResume-JobAggregator/2.0" },
+      headers: { Accept: "application/json", "User-Agent": "WeResume-JobAggregator/2.0" },
       signal: AbortSignal.timeout(12_000),
     });
 

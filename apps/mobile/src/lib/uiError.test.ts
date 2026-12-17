@@ -65,7 +65,7 @@ describe("UI Error Classification & Guarded Action Execution", () => {
       showAlert: (t, m) => alerts.push([t, m]),
       fallbackMessage: "Could not delete account.",
       action: async () => {
-        throw Object.assign(new Error("Server unavailable — live synchronization requires a reachable weResume backend service."), {
+        throw Object.assign(new Error("Server unavailable — live synchronization requires a reachable WeResume backend service."), {
           status: 503,
         });
       },
@@ -82,7 +82,7 @@ describe("UI Error Classification & Guarded Action Execution", () => {
     expect(alerts).toEqual([
       [
         "Service unavailable",
-        "Server unavailable — live synchronization requires a reachable weResume backend service.",
+        "Server unavailable — live synchronization requires a reachable WeResume backend service.",
       ],
     ]);
   });

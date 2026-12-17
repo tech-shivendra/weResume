@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { novaColors, platformBrandColors } from "./tokens.js";
 
-describe("Nova Figma Design Tokens", () => {
+describe("WeResume Figma Design Tokens", () => {
   it("preserves exact Figma Editorial Direction palette tokens", () => {
     expect(novaColors.background).toBe("#f7f2e9");
     expect(novaColors.surface).toBe("#fffdf8");

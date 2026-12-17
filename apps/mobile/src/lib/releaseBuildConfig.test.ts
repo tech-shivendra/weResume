@@ -56,7 +56,7 @@ describe("Phase 5 Stage 2 — Android Production Build & Signing Hardening", () 
       };
     };
 
-    expect(appJson.expo.name).toBe("weResume");
+    expect(appJson.expo.name).toBe("WeResume");
     expect(appJson.expo.version).toBe("2.0.0");
     expect(appJson.expo.scheme).toBe("weresume");
     expect(appJson.expo.android.package).toBe("com.nova.careerintelligence");

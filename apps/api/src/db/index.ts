@@ -1,18 +1,18 @@
 import { env } from "../config/env.js";
-import { SqliteNovaStore } from "./sqliteStore.js";
-import { SupabaseNovaStore } from "./supabaseStore.js";
-import type { NovaStore } from "./types.js";
+import { SqliteWeResumeStore } from "./sqliteStore.js";
+import { SupabaseWeResumeStore } from "./supabaseStore.js";
+import type { WeResumeStore } from "./types.js";
 
-let storeInstance: NovaStore | null = null;
+let storeInstance: WeResumeStore | null = null;
 
-export function getStore(): NovaStore {
+export function getStore(): WeResumeStore {
   if (!storeInstance) {
     storeInstance =
-      env.databaseMode === "supabase" ? new SupabaseNovaStore() : new SqliteNovaStore(env.sqlitePath);
+      env.databaseMode === "supabase" ? new SupabaseWeResumeStore() : new SqliteWeResumeStore(env.sqlitePath);
   }
   return storeInstance;
 }
 
-export function setStoreForTesting(store: NovaStore) {
+export function setStoreForTesting(store: WeResumeStore) {
   storeInstance = store;
 }

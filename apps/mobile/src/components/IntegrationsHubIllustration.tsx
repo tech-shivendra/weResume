@@ -11,7 +11,7 @@ export function IntegrationsHubIllustration() {
     <View style={styles.container}>
       <Svg width={326} height={150} viewBox="0 0 326 150" fill="none">
         <Defs>
-          <RadialGradient id="novaOrb" cx="50%" cy="35%" r="60%">
+          <RadialGradient id="weResumeOrb" cx="50%" cy="35%" r="60%">
             <Stop offset="0%" stopColor="#ffcfc4" />
             <Stop offset="55%" stopColor="#e96858" />
             <Stop offset="100%" stopColor="#c74e40" />
@@ -27,8 +27,8 @@ export function IntegrationsHubIllustration() {
         <Path d="M244 122 C210 122, 204 86, 180 80" stroke="#C5ADBC" strokeWidth={1.4} strokeLinecap="round" />
 
         {/* Central glowing orb */}
-        <Circle cx={163} cy={75} r={34} fill="url(#novaOrb)" opacity={0.22} />
-        <Circle cx={163} cy={75} r={25} fill="url(#novaOrb)" />
+        <Circle cx={163} cy={75} r={34} fill="url(#weResumeOrb)" opacity={0.22} />
+        <Circle cx={163} cy={75} r={25} fill="url(#weResumeOrb)" />
 
         {/* 6 surrounding capability tiles matching Figma 8:93 .. 8:130 */}
         <Rect x={45} y={11} width={40} height={38} rx={11} fill={novaColors.surface} stroke={novaColors.border} />

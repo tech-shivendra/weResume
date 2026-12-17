@@ -50,7 +50,7 @@ export function classifyUiError(err: unknown, fallbackMessage: string): Classifi
       status === 503 ||
       status === 504 ||
       code === "BACKEND_UNCONFIGURED" ||
-      /requires a reachable weResume backend service/i.test(rawMsg)
+      /requires a reachable WeResume backend service/i.test(rawMsg)
     ) {
       return {
         category: "unavailable",

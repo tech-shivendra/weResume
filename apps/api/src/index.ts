@@ -9,7 +9,7 @@ startSyncWorker();
 startJobSyncScheduler();
 
 const server = app.listen(env.port, env.host, () => {
-  logger.info("Nova API server listening", {
+  logger.info("WeResume API server listening", {
     host: env.host,
     port: env.port,
     databaseMode: env.databaseMode,
@@ -29,7 +29,7 @@ let shuttingDown = false;
 async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
-  logger.info("Shutting down Nova API server", { signal });
+  logger.info("Shutting down WeResume API server", { signal });
 
   const forceExitTimer = setTimeout(() => {
     logger.warn("Graceful shutdown timed out; forcing exit");

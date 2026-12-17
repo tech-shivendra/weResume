@@ -13,19 +13,19 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
-  buildProfileFromJwtClaims,
   logStartupEvent,
   resolveTargetRouteForSession,
   withTimeout,
 } from "../src/lib/startupLogger";
+import { restoreStartupSession } from "../src/lib/startupSession";
 import {
-  buildFallbackUserProfile,
   completeAuthCallbackUrl,
-  getMobileSupabaseClient,
   isAuthCallbackUrl,
   loadOnboardingViaSupabase,
+  refreshSupabaseSessionSafely,
+  verifySupabaseUserToken,
 } from "../src/lib/supabase";
-import { ApiError, novaApi } from "../src/services/apiClient";
+import { novaApi } from "../src/services/apiClient";
 import { useAuthStore } from "../src/stores/authStore";
 import { novaColors, novaFonts, novaRadii } from "../src/theme/tokens";
 
@@ -44,8 +44,7 @@ const SESSION_VERIFY_TIMEOUT_MS = 4000;
 function AuthRouterGate() {
   const router = useRouter();
   const segments = useSegments();
-  const { accessToken, refreshToken, user, hydrated, hydrate, setSession, setUser, clearSession } =
-    useAuthStore();
+  const { accessToken, user, hydrated, hydrate, setSession, clearSession } = useAuthStore();
 
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -81,118 +80,75 @@ function AuthRouterGate() {
   // Re-validate or refresh stale tokens whenever Android brings the app back to foreground.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active" && hydrated && accessToken) {
+      const store = useAuthStore.getState();
+      if (nextState === "active" && store.hydrated && store.accessToken && store.refreshToken) {
         logStartupEvent("lifecycle", "App resumed to foreground; validating session silently");
-        const client = getMobileSupabaseClient();
-        if (client && refreshToken) {
-          void client.auth
-            .refreshSession({ refresh_token: refreshToken })
-            .then(({ data }) => {
-              if (data.session?.access_token && data.session.user) {
-                void setSession(
-                  data.session.access_token,
-                  useAuthStore.getState().user ?? buildFallbackUserProfile(data.session.user),
-                  data.session.refresh_token ?? refreshToken,
-                );
-              }
-            })
-            .catch(() => {});
-        }
+        void refreshSupabaseSessionSafely(store.refreshToken)
+          .then((res) => {
+            const latest = useAuthStore.getState();
+            if (!latest.accessToken) return;
+            if (res.session) {
+              const preservedUser =
+                latest.user && latest.user.id === res.session.userId
+                  ? latest.user
+                  : latest.cachedVerifiedProfile && latest.cachedVerifiedProfile.id === res.session.userId
+                    ? latest.cachedVerifiedProfile
+                    : null;
+              return setSession(res.session.accessToken, preservedUser, res.session.refreshToken ?? latest.refreshToken);
+            }
+            if (res.permanentlyInvalid) {
+              return clearSession();
+            }
+            return undefined;
+          })
+          .catch(() => {});
       }
     });
     return () => sub.remove();
-  }, [hydrated, accessToken, refreshToken, setSession]);
+  }, [clearSession, setSession]);
 
   const restoreActiveSession = useCallback(async () => {
     if (!hydrated || !accessToken || user) return;
 
     setVerifying(true);
     setRecoveryError(null);
-    logStartupEvent("verifying_session", "Resolving authenticated user profile");
 
     try {
-      const meRes = await withTimeout(novaApi.getMe(), SESSION_VERIFY_TIMEOUT_MS, "Session profile check");
-      setUser(meRes.profile);
-      logStartupEvent("ready", "Session restored from API /me");
-      return;
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        logStartupEvent("unauthenticated", "Session rejected (401); clearing stored tokens");
-        await clearSession();
-        return;
-      }
-
-      logStartupEvent("verifying_session", "Primary /me failed; attempting Supabase fallback", {
-        error: err instanceof Error ? err.message : String(err),
+      const outcome = await restoreStartupSession({
+        timeoutMs: SESSION_VERIFY_TIMEOUT_MS,
+        getState: () => {
+          const s = useAuthStore.getState();
+          return {
+            hydrated: s.hydrated,
+            accessToken: s.accessToken,
+            refreshToken: s.refreshToken,
+            user: s.user,
+            cachedVerifiedProfile: s.cachedVerifiedProfile,
+          };
+        },
+        setUser: (profile) => useAuthStore.getState().setUser(profile),
+        setVerifiedProfile: (profile) => useAuthStore.getState().setVerifiedProfile(profile),
+        updateTokens: async (token, nextRefresh) => {
+          const s = useAuthStore.getState();
+          await s.setSession(token, s.user, nextRefresh !== undefined ? nextRefresh : s.refreshToken);
+        },
+        clearSession: () => useAuthStore.getState().clearSession(),
+        fetchMe: () => novaApi.getMe(),
+        verifySupabaseUser: (token) => verifySupabaseUserToken(token),
+        refreshSupabaseSession: (token) => refreshSupabaseSessionSafely(token),
+        loadSupabaseProfile: (token, userId) =>
+          loadOnboardingViaSupabase({ accessToken: token, userId }),
       });
 
-      // Fallback 1: Direct Supabase onboarding/profile lookup
-      try {
-        const loaded = await withTimeout(
-          loadOnboardingViaSupabase(),
-          SESSION_VERIFY_TIMEOUT_MS,
-          "Supabase profile fallback",
-        );
-        if (loaded?.profile) {
-          setUser(loaded.profile);
-          logStartupEvent("ready", "Session restored via Supabase cloud fallback");
-          return;
-        }
-      } catch {
-        // Continue to next fallback
+      if (outcome.status === "retry") {
+        setRecoveryError(outcome.reason);
+      } else {
+        setRecoveryError(null);
       }
-
-      // Fallback 2: Supabase Auth user endpoint or refresh token exchange
-      const client = getMobileSupabaseClient();
-      if (client) {
-        try {
-          const authRes = await withTimeout(
-            client.auth.getUser(accessToken),
-            3000,
-            "Supabase auth.getUser",
-          );
-          if (authRes.data.user) {
-            setUser(buildFallbackUserProfile(authRes.data.user));
-            logStartupEvent("ready", "Session restored from Supabase auth user claims");
-            return;
-          }
-          if (refreshToken) {
-            const refreshed = await withTimeout(
-              client.auth.refreshSession({ refresh_token: refreshToken }),
-              3500,
-              "Supabase refreshSession",
-            );
-            if (refreshed.data.session?.access_token && refreshed.data.user) {
-              await setSession(
-                refreshed.data.session.access_token,
-                buildFallbackUserProfile(refreshed.data.user),
-                refreshed.data.session.refresh_token ?? refreshToken,
-              );
-              logStartupEvent("ready", "Session refreshed from stored refresh token");
-              return;
-            }
-          }
-        } catch {
-          // Continue to local JWT claim fallback
-        }
-      }
-
-      // Fallback 3: Local non-expired JWT claim decode so an offline boot never deadlocks.
-      const jwtProfile = buildProfileFromJwtClaims(accessToken);
-      if (jwtProfile) {
-        setUser(jwtProfile);
-        logStartupEvent("ready", "Session restored from non-expired local JWT claims");
-        return;
-      }
-
-      const reason =
-        err instanceof Error ? err.message : "Could not verify your session offline. Check your connection.";
-      setRecoveryError(reason);
-      logStartupEvent("offline_retry", "Entered recoverable startup retry state", { reason });
     } finally {
       setVerifying(false);
     }
-  }, [hydrated, accessToken, refreshToken, user, setUser, setSession, clearSession]);
+  }, [hydrated, accessToken, user]);
 
   useEffect(() => {
     void restoreActiveSession();
@@ -217,7 +173,7 @@ function AuthRouterGate() {
     return (
       <View style={styles.recoveryOverlay}>
         <View style={styles.recoveryCard}>
-          <Text style={styles.recoveryBrand}>weResume</Text>
+          <Text style={styles.recoveryBrand}>WeResume</Text>
           <Text style={styles.recoveryTitle}>Connection paused startup</Text>
           <Text style={styles.recoveryBody}>{recoveryError}</Text>
           <Pressable
@@ -267,7 +223,7 @@ export default function RootLayout() {
   if (!fontsLoaded && !fontError && !fontWaitExpired) {
     return (
       <View style={styles.loader}>
-        <Text style={styles.recoveryBrand}>weResume</Text>
+        <Text style={styles.recoveryBrand}>WeResume</Text>
         <ActivityIndicator color={novaColors.accent} size="large" style={{ marginTop: 18 }} />
       </View>
     );

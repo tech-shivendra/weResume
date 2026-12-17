@@ -87,7 +87,7 @@ describe("Standalone Cloud Capability Matrix & Error Taxonomy", () => {
         section: "projects",
         title: "Add Copilot",
         proposed_content: {
-          project: { id: "p2", title: "weResume Copilot", bullets: ["Initial bullet"] },
+          project: { id: "p2", title: "WeResume Copilot", bullets: ["Initial bullet"] },
         },
       },
       "Refined verified impact bullet",
@@ -95,13 +95,13 @@ describe("Standalone Cloud Capability Matrix & Error Taxonomy", () => {
 
     expect(base.projects).toHaveLength(1);
     expect(next.projects).toHaveLength(2);
-    expect(next.projects[0].title).toBe("weResume Copilot");
+    expect(next.projects[0].title).toBe("WeResume Copilot");
     expect(next.projects[0].bullets).toEqual(["Refined verified impact bullet"]);
 
     const updatedCtx = buildUpdatedAiContextSnapshot(
       null,
       { learningGoals: ["System Design", "Kubernetes"] },
-      { primarySkills: ["TypeScript"], projects: ["weResume"] },
+      { primarySkills: ["TypeScript"], projects: ["WeResume"] },
     );
     expect(updatedCtx.careerProfile.learningGoals).toEqual(["System Design", "Kubernetes"]);
     expect(updatedCtx.careerProfile.primarySkills).toEqual(["TypeScript"]);

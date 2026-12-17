@@ -60,7 +60,7 @@ export function createCapabilityError(
 export function createBackendRequiredError(feature: string, reason: string): CloudBackendError {
   return createCapabilityError(
     "BackendRequired",
-    `${feature} requires the deployed weResume HTTPS API server (${reason}).`,
+    `${feature} requires the deployed WeResume HTTPS API server (${reason}).`,
     { status: 503, code: "BACKEND_REQUIRED" },
   );
 }

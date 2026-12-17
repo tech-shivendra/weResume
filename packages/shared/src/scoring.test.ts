@@ -45,11 +45,11 @@ describe("computeCareerReadiness", () => {
       ],
       projects: [
         {
-          title: "Nova UI",
+          title: "WeResume UI",
           description: "React TypeScript accessibility REST APIs testing with Vitest and HTML CSS",
           techStack: ["React", "TypeScript", "HTML", "CSS"],
-          repoUrl: "https://github.com/alex/nova",
-          liveUrl: "https://nova.example.com",
+          repoUrl: "https://github.com/alex/weresume",
+          liveUrl: "https://weresume.example.com",
         },
         {
           title: "ShopFlow",

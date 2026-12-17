@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { env, resolveRuntimeFlags } from "../src/config/env.js";
 import { setStoreForTesting } from "../src/db/index.js";
-import { SqliteNovaStore } from "../src/db/sqliteStore.js";
+import { SqliteWeResumeStore } from "../src/db/sqliteStore.js";
 import { fetchAdzunaJobs } from "../src/jobs/providers/adzuna.js";
 import { fetchGreenhouseJobs } from "../src/jobs/providers/greenhouse.js";
 import { fetchLeverJobs } from "../src/jobs/providers/lever.js";
@@ -23,10 +23,10 @@ import { normalizeProviderJob } from "../src/jobs/services/jobNormalizer.js";
 
 describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
   const app = createApp();
-  let store: SqliteNovaStore;
+  let store: SqliteWeResumeStore;
 
   beforeEach(() => {
-    store = new SqliteNovaStore(":memory:");
+    store = new SqliteWeResumeStore(":memory:");
     setStoreForTesting(store);
     resetRemotiveCacheForTests();
   });
@@ -62,7 +62,7 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
   });
 
   it("returns zero mock or dev_sample jobs when database has no listings", async () => {
-    const user = await authenticateUser("realjobs@nova.test", "Real Jobs Tester");
+    const user = await authenticateUser("realjobs@weresume.test", "Real Jobs Tester");
     const jobsRes = await request(app)
       .get("/api/v1/jobs")
       .set("Authorization", `Bearer ${user.accessToken}`);
@@ -75,7 +75,7 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
   });
 
   it("normalizes, deduplicates, expires, persists, filters, and saves real provider jobs", async () => {
-    const user = await authenticateUser("matcher@nova.test", "Aarav Verma");
+    const user = await authenticateUser("matcher@weresume.test", "Aarav Verma");
 
     // Seed user skills & projects so explainable matching includes both skills and projects
     await store.createProject(user.user.id, {
@@ -262,7 +262,7 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
   });
 
   it("handles POST /api/v1/linkedin/start cleanly for authenticated users", async () => {
-    const user = await authenticateUser("oauthcheck@nova.test", "Priya Nair");
+    const user = await authenticateUser("oauthcheck@weresume.test", "Priya Nair");
     const res = await request(app)
       .post("/api/v1/linkedin/start")
       .set("Authorization", `Bearer ${user.accessToken}`)
@@ -370,8 +370,8 @@ describe("Production Readiness: Health, OAuth & Real Jobs Engine", () => {
   });
 
   it("enforces ownership on DELETE /api/v1/resumes/:id and cascades versions cleanly", async () => {
-    const owner = await authenticateUser("resume-owner@nova.test", "Resume Owner");
-    const intruder = await authenticateUser("resume-intruder@nova.test", "Resume Intruder");
+    const owner = await authenticateUser("resume-owner@weresume.test", "Resume Owner");
+    const intruder = await authenticateUser("resume-intruder@weresume.test", "Resume Intruder");
 
     const genRes = await request(app)
       .post("/api/v1/resumes/generate")

@@ -74,7 +74,7 @@ export async function githubRestGet<T>(
 ): Promise<{ data: T; etag?: string }> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
-    "User-Agent": "weResume-Career-Intelligence",
+    "User-Agent": "WeResume-Career-Intelligence",
     "X-GitHub-Api-Version": "2022-11-28",
   };
   if (accessToken) {

@@ -199,7 +199,7 @@ export function LinkedInProfileImportSection() {
   async function handleDisconnectLinkedIn() {
     Alert.alert(
       "Disconnect LinkedIn?",
-      "Removes your LinkedIn OpenID session and revokes stored tokens. Already approved profile records remain in your weResume profile.",
+      "Removes your LinkedIn OpenID session and revokes stored tokens. Already approved profile records remain in your WeResume profile.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -852,7 +852,7 @@ export function LinkedInProfileImportSection() {
                       {consentAccepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
                     </View>
                     <Text style={styles.consentText}>
-                      I explicitly consent to weResume extracting structured career records from this document using AI.
+                      I explicitly consent to WeResume extracting structured career records from this document using AI.
                       My raw document text is deleted after extraction, and nothing saves until I approve.
                     </Text>
                   </Pressable>

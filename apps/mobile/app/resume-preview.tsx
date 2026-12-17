@@ -112,7 +112,7 @@ export default function ResumePreviewScreen() {
       const html = buildPrintableHtml(activeVersion.content);
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export on-device weResume PDF" });
+        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export on-device WeResume PDF" });
       } else {
         Alert.alert("On-device PDF Ready", `Saved device resume PDF to ${uri}`);
       }
@@ -235,7 +235,7 @@ export default function ResumePreviewScreen() {
 
       {/* Resume Document Card matching Figma 3:74 */}
       <NovaCard>
-        <Text style={styles.docName}>{(c.header?.fullName || "NOVA CANDIDATE").toUpperCase()}</Text>
+        <Text style={styles.docName}>{(c.header?.fullName || "WeResume Candidate").toUpperCase()}</Text>
         <Text style={styles.docRole}>{c.header?.headline || activeVersion.targetRole}</Text>
         <Text style={styles.docMeta}>
           {[c.header?.email, c.header?.location, ...(c.header?.links ?? []).map((l: any) => l.label)]

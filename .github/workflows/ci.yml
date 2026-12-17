@@ -1,4 +1,4 @@
-name: weResume CI
+name: WeResume CI
 
 on:
   push:

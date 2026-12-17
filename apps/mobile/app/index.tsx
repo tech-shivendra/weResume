@@ -10,7 +10,7 @@ import { novaColors, novaFonts } from "../src/theme/tokens";
 export default function RootIndexScreen() {
   return (
     <View style={styles.container}>
-      <Text style={styles.wordmark}>weResume</Text>
+      <Text style={styles.wordmark}>WeResume</Text>
       <ActivityIndicator color={novaColors.accent} size="large" style={styles.spinner} />
       <Text style={styles.caption}>Restoring your workspace...</Text>
     </View>

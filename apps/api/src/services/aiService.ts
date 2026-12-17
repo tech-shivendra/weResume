@@ -109,7 +109,7 @@ export async function sendAgentMessage(userId: string, conversationId: string, u
     latestAtsScore: atsList[0]?.overallScore ?? null,
   };
 
-  const systemInstruction = `You are weResume 2.0 Career Copilot.
+  const systemInstruction = `You are WeResume 2.0 Career Copilot.
 GROUNDING RULES:
 1. Answer strictly using the user's RAG-retrieved career evidence and persistent CareerContextSummary JSON provided below.
 2. Explicitly separate "Verified Evidence" (citing source platform/repo/document) from "AI Recommendations" and "Missing Data".

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { env } from "../src/config/env.js";
 import { getStore, setStoreForTesting } from "../src/db/index.js";
-import { SqliteNovaStore } from "../src/db/sqliteStore.js";
+import { SqliteWeResumeStore } from "../src/db/sqliteStore.js";
 import { setAiCopilotOverride } from "../src/services/aiService.js";
 import {
   classifyRepositoryRole,
@@ -12,13 +12,13 @@ import {
   setGitHubAiAnalyzerOverride,
 } from "../src/services/githubIntelligenceService.js";
 
-describe("weResume 2.0 — Universal Integrations, GitHub Intelligence, RAG KB, Resume & Admin Governance", () => {
+describe("WeResume 2.0 — Universal Integrations, GitHub Intelligence, RAG KB, Resume & Admin Governance", () => {
   const app = createApp();
   const origGhClientId = env.githubClientId;
   const origGhSecret = env.githubClientSecret;
 
   beforeEach(() => {
-    setStoreForTesting(new SqliteNovaStore(":memory:"));
+    setStoreForTesting(new SqliteWeResumeStore(":memory:"));
     setGitHubAiAnalyzerOverride(null);
     setAiCopilotOverride(null);
     env.githubClientId = "test-gh-client-id";
@@ -68,7 +68,7 @@ describe("weResume 2.0 — Universal Integrations, GitHub Intelligence, RAG KB, 
   });
 
   it("handles OAuth private/public scopes, paginated discovery, README/code analysis, rate limits, and resume selection", async () => {
-    const user = await authenticateUser("gh-intel@nova.test", "Karan Mehta");
+    const user = await authenticateUser("gh-intel@weresume.test", "Karan Mehta");
 
     // 1. Verify Coming Soon roadmap integration behavior (no fake connection)
     const intList = await request(app)
@@ -375,7 +375,7 @@ describe("weResume 2.0 — Universal Integrations, GitHub Intelligence, RAG KB, 
     expect(ordinaryForbidden.status).toBe(403);
 
     // Promote second user to admin
-    const adminUser = await authenticateUser("admin@nova.test", "Root Admin");
+    const adminUser = await authenticateUser("admin@weresume.test", "Root Admin");
     await getStore().setUserRole(adminUser.user.id, "admin");
 
     const adminCfg = await request(app)

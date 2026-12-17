@@ -32,9 +32,9 @@ export function logStartupEvent(
   if (startupLogBuffer.length > 50) {
     startupLogBuffer.shift();
   }
-  if (__DEV__) {
+  if (typeof __DEV__ !== "undefined" && __DEV__) {
     // Non-secret diagnostic trace for debugging startup/session transitions
-    console.info(`[weResume:${phase}] ${message}`, meta ?? {});
+    console.info(`[WeResume:${phase}] ${message}`, meta ?? {});
   }
 }
 
@@ -85,7 +85,7 @@ export function decodeJwtClaims(token: string | null | undefined, nowSeconds = M
         : typeof meta.name === "string"
           ? meta.name
           : email
-            ? email.split("@")[0] ?? "weResume User"
+            ? email.split("@")[0] ?? "WeResume User"
             : null;
     const exp = typeof payload.exp === "number" ? payload.exp : null;
     const isExpired = exp !== null ? exp <= nowSeconds : false;

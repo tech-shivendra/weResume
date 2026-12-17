@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getStore, setStoreForTesting } from "../src/db/index.js";
-import { SqliteNovaStore } from "../src/db/sqliteStore.js";
+import { SqliteWeResumeStore } from "../src/db/sqliteStore.js";
 import { encryptSecret } from "../src/lib/crypto.js";
 import { GitHubRateLimitError, githubRestGet } from "../src/lib/githubApi.js";
 import { AppError } from "../src/middleware/validate.js";
@@ -13,7 +13,7 @@ import {
 
 describe("Stage 8C-1 Phase J2-A — Backend Error Classification & Sync Eligibility", () => {
   beforeEach(() => {
-    setStoreForTesting(new SqliteNovaStore(":memory:"));
+    setStoreForTesting(new SqliteWeResumeStore(":memory:"));
   });
 
   afterEach(() => {
@@ -108,7 +108,7 @@ describe("Stage 8C-1 Phase J2-A — Backend Error Classification & Sync Eligibil
 
   it("keeps transient DNS/TLS/timeout failures non-auth across retry exhaustion and preserves cached data on 401", async () => {
     const store = getStore();
-    const user = await store.createOrGetLocalUser("j2a-preserve@nova.test", "Preserve User", null);
+    const user = await store.createOrGetLocalUser("j2a-preserve@weresume.test", "Preserve User", null);
     const prevSyncedAt = "2026-12-14T16:45:08.391Z";
 
     const account = await store.upsertConnectedAccount(user.id, {
@@ -220,7 +220,7 @@ describe("Stage 8C-1 Phase J2-A — Backend Error Classification & Sync Eligibil
     const store = getStore();
 
     // User 1: stale LinkedIn + needs_attention GitHub + eligible Codeforces
-    const user1 = await store.createOrGetLocalUser("elig1@nova.test", "Elig One", null);
+    const user1 = await store.createOrGetLocalUser("elig1@weresume.test", "Elig One", null);
     await store.upsertConnectedAccount(user1.id, {
       provider: "linkedin",
       externalUserId: "li-1",
@@ -287,7 +287,7 @@ describe("Stage 8C-1 Phase J2-A — Backend Error Classification & Sync Eligibil
     ).toBe(false);
 
     // User 2: disconnected GitHub skipped + eligible public GitHub synced
-    const user2 = await store.createOrGetLocalUser("elig2@nova.test", "Elig Two", null);
+    const user2 = await store.createOrGetLocalUser("elig2@weresume.test", "Elig Two", null);
     await store.upsertConnectedAccount(user2.id, {
       provider: "github",
       usernameOrUrl: "disabled-dev",

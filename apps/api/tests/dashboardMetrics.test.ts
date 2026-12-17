@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { setStoreForTesting } from "../src/db/index.js";
-import { SqliteNovaStore } from "../src/db/sqliteStore.js";
+import { SqliteWeResumeStore } from "../src/db/sqliteStore.js";
 import { buildScoringInput, getDashboardData } from "../src/services/profileService.js";
 
 describe("Stage 8B — Dashboard & Career Readiness Metric Consistency", () => {
-  let store: SqliteNovaStore;
+  let store: SqliteWeResumeStore;
 
   beforeEach(() => {
-    store = new SqliteNovaStore(":memory:");
+    store = new SqliteWeResumeStore(":memory:");
     setStoreForTesting(store);
   });
 

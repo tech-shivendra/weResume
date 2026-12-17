@@ -539,7 +539,7 @@ export interface UsageLogRecord {
   createdAt: string;
 }
 
-export interface NovaStore {
+export interface WeResumeStore {
   // Local Auth helpers (used in local mode & tests; Supabase Auth used in supabase mode)
   createOrGetLocalUser(email: string, fullName?: string | null, avatarUrl?: string | null): Promise<ProfileRecord>;
   createOtpChallenge(email: string, code: string, expiresAt: string): Promise<void>;
@@ -718,7 +718,7 @@ export interface NovaStore {
   // Privacy Export & Delete
   deleteUserAndAllData(userId: string): Promise<void>;
 
-  // weResume 2.0: Role, GitHub Intelligence, Centralized Records, Knowledge Base, Admin & Quotas
+  // WeResume 2.0: Role, GitHub Intelligence, Centralized Records, Knowledge Base, Admin & Quotas
   setUserRole(userId: string, role: "user" | "admin"): Promise<void>;
   upsertGitHubRepository(
     userId: string,

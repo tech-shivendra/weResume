@@ -32,7 +32,7 @@ const PLATFORM_DESCRIPTORS: Record<string, Record<string, unknown>> = {
     authMode: "oauth",
     supportsLiveSync: true,
     dataRequestedSummary: "Public profile, repositories, primary languages, stars, and project links.",
-    permissionNotice: "Uses official GitHub OAuth or public username API. weResume never writes to your repositories.",
+    permissionNotice: "Uses official GitHub OAuth or public username API. WeResume never writes to your repositories.",
     inputPlaceholder: "GitHub username (e.g. octocat)",
   },
   linkedin: {
@@ -80,7 +80,7 @@ const PLATFORM_DESCRIPTORS: Record<string, Record<string, unknown>> = {
     authMode: "profile_url",
     supportsLiveSync: false,
     dataRequestedSummary: "Profile URL and user-confirmed rating, stars, and contest participation.",
-    permissionNotice: "No unrestricted public OAuth API exists. weResume stores your verified link and user-entered stats.",
+    permissionNotice: "No unrestricted public OAuth API exists. WeResume stores your verified link and user-entered stats.",
     inputPlaceholder: "https://www.codechef.com/users/your-handle",
   },
   geeksforgeeks: {
@@ -92,7 +92,7 @@ const PLATFORM_DESCRIPTORS: Record<string, Record<string, unknown>> = {
     authMode: "profile_url",
     supportsLiveSync: false,
     dataRequestedSummary: "Profile URL and user-confirmed coding score / solved problem counts.",
-    permissionNotice: "No official third-party OAuth API is available. weResume never scrapes GFG profiles.",
+    permissionNotice: "No official third-party OAuth API is available. WeResume never scrapes GFG profiles.",
     inputPlaceholder: "https://www.geeksforgeeks.org/user/your-handle",
   },
   hackerrank: {
@@ -1730,7 +1730,7 @@ export async function handleSupabaseCloudFallback<T>(
 
     const content: ResumeContent = {
       header: {
-        fullName: bundle.profile.fullName || "weResume Candidate",
+        fullName: bundle.profile.fullName || "WeResume Candidate",
         headline: bundle.profile.headline || targetRole,
         email: bundle.profile.email ?? undefined,
         location: [bundle.preferences.preferredCity, bundle.preferences.country].filter(Boolean).join(", "),
@@ -1818,7 +1818,7 @@ export async function handleSupabaseCloudFallback<T>(
         user_id: userId,
         version_number: 1,
         target_role: targetRole,
-        change_summary: "Generated from verified weResume profile",
+        change_summary: "Generated from verified WeResume profile",
         approval_state: "approved",
         content,
       })
@@ -2520,12 +2520,12 @@ export async function handleSupabaseCloudFallback<T>(
     if (qLower.includes("resume")) {
       reply =
         bundle.resumes.length === 0
-          ? `[Offline Profile Summary — not Gemini AI]\n\nVerified status: You haven't generated a weResume resume yet, with ${bundle.projects.length} project(s) and ${bundle.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume in the Resume tab, then add measurable outcomes.`
+          ? `[Offline Profile Summary — not Gemini AI]\n\nVerified status: You haven't generated a WeResume resume yet, with ${bundle.projects.length} project(s) and ${bundle.skills.length} skill(s) recorded.\n\nSuggestion: Generate your first living resume in the Resume tab, then add measurable outcomes.`
           : `[Offline Profile Summary — not Gemini AI]\n\nVerified facts: You have ${bundle.resumes.length} resume(s) targeting ${bundle.scoringInput.targetRole}, with ${bundle.projects.length} project(s) and ${bundle.experiences.length} experience entry(s).\n\nSuggestion: Highlight impact metrics and verify ${missing.slice(0, 2).join(" and ") || "project links"} with repository evidence.`;
     } else if (qLower.includes("roadmap") || qLower.includes("30-day") || qLower.includes("plan")) {
       reply = `[Offline Profile Summary — not Gemini AI]\n\nFor ${bundle.scoringInput.targetRole}, your current readiness score is ${bundle.readiness.totalScore}/100.\n\nSuggested focus:\n1. Close evidence gaps: ${missing.slice(0, 3).join(", ") || "add deeper benchmarks"}.\n2. Ship one project with automated tests and a live URL.\n3. Run an ATS check from the Resume tab.`;
     } else {
-      reply = `[Offline Profile Summary — not Gemini AI]\n\nBased on your weResume profile for ${bundle.scoringInput.targetRole} (readiness ${bundle.readiness.totalScore}/100):\n• Verified strengths: ${strong.length > 0 ? strong.join(", ") : "no strong verified skills yet"}.\n• Evidence gaps: ${missing.length > 0 ? missing.slice(0, 4).join(", ") : "none across core benchmarks"}.\n• Connected sources: ${bundle.connectedAccounts.filter((a) => a.status === "connected").map((a) => a.provider).join(", ") || "none connected yet"}.\n\nDeploy or connect the weResume backend API for live Gemini 2.5 Flash reasoning.`;
+      reply = `[Offline Profile Summary — not Gemini AI]\n\nBased on your WeResume profile for ${bundle.scoringInput.targetRole} (readiness ${bundle.readiness.totalScore}/100):\n• Verified strengths: ${strong.length > 0 ? strong.join(", ") : "no strong verified skills yet"}.\n• Evidence gaps: ${missing.length > 0 ? missing.slice(0, 4).join(", ") : "none across core benchmarks"}.\n• Connected sources: ${bundle.connectedAccounts.filter((a) => a.status === "connected").map((a) => a.provider).join(", ") || "none connected yet"}.\n\nDeploy or connect the WeResume backend API for live Gemini 2.5 Flash reasoning.`;
     }
 
     const evidenceRefs = [
@@ -2761,5 +2761,5 @@ export async function handleSupabaseCloudFallback<T>(
     return { exportedAt: new Date().toISOString(), ...bundle } as T;
   }
 
-  throw createBackendRequiredError(`${method} ${pathname}`, "requires a reachable weResume HTTPS backend server");
+  throw createBackendRequiredError(`${method} ${pathname}`, "requires a reachable WeResume HTTPS backend server");
 }

@@ -110,7 +110,7 @@ export async function buildResumeContentFromProfile(
 
   const content: ResumeContent = {
     header: {
-      fullName: profile?.fullName || "weResume Candidate",
+      fullName: profile?.fullName || "WeResume Candidate",
       headline: profile?.headline || targetRole,
       email: profile?.email ?? undefined,
       location: [prefs.preferredCity, prefs.country].filter(Boolean).join(", "),
@@ -179,7 +179,7 @@ export async function generateInitialResume(
     resumeId: resume.id,
     versionNumber: 1,
     targetRole,
-    changeSummary: "Generated from verified weResume profile",
+    changeSummary: "Generated from verified WeResume profile",
     approvalState: "approved",
     content,
     pdfStoragePath: null,

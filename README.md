@@ -1,6 +1,6 @@
-# weResume — AI-Powered Career Intelligence Platform
+# WeResume — AI-Powered Career Intelligence Platform
 
-weResume is an end-to-end mobile career intelligence platform for Android and iOS built to the **Figma Editorial Direction** design system (`QZQdASCYgC394jmJY2tqgx`).
+WeResume is an end-to-end mobile career intelligence platform for Android and iOS built to the **Figma Editorial Direction** design system (`QZQdASCYgC394jmJY2tqgx`).
 
 - **GitHub Repository**: https://github.com/tech-shivendra/weResume
 - **APK Releases**: https://github.com/tech-shivendra/weResume/releases

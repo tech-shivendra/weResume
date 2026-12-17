@@ -59,7 +59,7 @@ export async function fetchGreenhouseJobs(options: GreenhouseFetchOptions = {}):
       const endpoint = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(boardToken)}/jobs?content=true`;
       const res = await fetchImpl(endpoint, {
         method: "GET",
-        headers: { Accept: "application/json", "User-Agent": "weResume-JobAggregator/2.0" },
+        headers: { Accept: "application/json", "User-Agent": "WeResume-JobAggregator/2.0" },
         signal: AbortSignal.timeout(18_000),
       });
       if (!res.ok) {

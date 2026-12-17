@@ -101,7 +101,7 @@ export const PLATFORM_DESCRIPTORS: Record<PlatformProvider, PlatformDescriptor> 
     authMode: "oauth",
     supportsLiveSync: true,
     dataRequestedSummary: "Public profile, repositories, primary languages, stars, and project links.",
-    permissionNotice: "Uses official GitHub OAuth (read:user). weResume never writes to your repositories.",
+    permissionNotice: "Uses official GitHub OAuth (read:user). WeResume never writes to your repositories.",
     inputPlaceholder: "OAuth authorization",
   },
   linkedin: {
@@ -151,7 +151,7 @@ export const PLATFORM_DESCRIPTORS: Record<PlatformProvider, PlatformDescriptor> 
     authMode: "profile_url",
     supportsLiveSync: false,
     dataRequestedSummary: "Profile URL and user-confirmed rating, stars, and contest participation.",
-    permissionNotice: "No unrestricted public OAuth API exists. weResume stores your verified link and user-entered stats.",
+    permissionNotice: "No unrestricted public OAuth API exists. WeResume stores your verified link and user-entered stats.",
     inputPlaceholder: "https://www.codechef.com/users/your-handle",
   },
   geeksforgeeks: {
@@ -163,7 +163,7 @@ export const PLATFORM_DESCRIPTORS: Record<PlatformProvider, PlatformDescriptor> 
     authMode: "profile_url",
     supportsLiveSync: false,
     dataRequestedSummary: "Profile URL and user-confirmed coding score / solved problem counts.",
-    permissionNotice: "No official third-party OAuth API is available. weResume never scrapes GFG profiles.",
+    permissionNotice: "No official third-party OAuth API is available. WeResume never scrapes GFG profiles.",
     inputPlaceholder: "https://www.geeksforgeeks.org/user/your-handle",
   },
   hackerrank: {

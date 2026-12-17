@@ -53,7 +53,7 @@ export default function AuthCallbackScreen() {
           <>
             <ActivityIndicator size="large" color={novaColors.accent} />
             <Text style={styles.title}>Completing sign-in...</Text>
-            <Text style={styles.subtitle}>Verifying your weResume session.</Text>
+            <Text style={styles.subtitle}>Verifying your WeResume session.</Text>
           </>
         )}
     </NovaScreen>

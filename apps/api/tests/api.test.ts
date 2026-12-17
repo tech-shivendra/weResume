@@ -2,14 +2,14 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { setStoreForTesting } from "../src/db/index.js";
-import { SqliteNovaStore } from "../src/db/sqliteStore.js";
+import { SqliteWeResumeStore } from "../src/db/sqliteStore.js";
 import { decryptSecret, encryptSecret } from "../src/lib/crypto.js";
 
-describe("Nova API End-to-End Flow & Security", () => {
+describe("WeResume API End-to-End Flow & Security", () => {
   const app = createApp();
 
   beforeEach(() => {
-    setStoreForTesting(new SqliteNovaStore(":memory:"));
+    setStoreForTesting(new SqliteWeResumeStore(":memory:"));
   });
 
   afterEach(() => {
@@ -37,8 +37,8 @@ describe("Nova API End-to-End Flow & Security", () => {
     const unauth = await request(app).get("/api/v1/dashboard");
     expect(unauth.status).toBe(401);
 
-    const userA = await authenticateUser("alex@nova.test", "Alex Morgan");
-    const userB = await authenticateUser("sam@nova.test", "Sam Lee");
+    const userA = await authenticateUser("alex@weresume.test", "Alex Morgan");
+    const userB = await authenticateUser("sam@weresume.test", "Sam Lee");
 
     const prefRes = await request(app)
       .patch("/api/v1/me/preferences")
@@ -76,7 +76,7 @@ describe("Nova API End-to-End Flow & Security", () => {
   });
 
   it("syncs GitHub public data without fabricating metrics, updates dashboard, builds resume, exports PDF, runs ATS & AI, and deletes account", async () => {
-    const auth = await authenticateUser("builder@nova.test", "Alex Morgan");
+    const auth = await authenticateUser("builder@weresume.test", "Alex Morgan");
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -98,11 +98,11 @@ describe("Nova API End-to-End Flow & Security", () => {
           JSON.stringify([
             {
               id: 901,
-              name: "nova-ui",
-              full_name: "alexmorgan/nova-ui",
+              name: "weresume-ui",
+              full_name: "alexmorgan/weresume-ui",
               description: "Accessible React and TypeScript design system",
-              html_url: "https://github.com/alexmorgan/nova-ui",
-              homepage: "https://nova-ui.example.com",
+              html_url: "https://github.com/alexmorgan/weresume-ui",
+              homepage: "https://weresume-ui.example.com",
               language: "TypeScript",
               topics: ["react", "accessibility"],
               stargazers_count: 14,
@@ -218,7 +218,7 @@ describe("Nova API End-to-End Flow & Security", () => {
   });
 
   it("validates Codeforces public API sync, compliant URL platforms, insights roadmaps, and job submissions", async () => {
-    const auth = await authenticateUser("coder@nova.test", "SamCoder");
+    const auth = await authenticateUser("coder@weresume.test", "SamCoder");
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -311,7 +311,7 @@ describe("Nova API End-to-End Flow & Security", () => {
     expect(health.body.ok).toBe(true);
     expect(health.body.features).toBeDefined();
 
-    const auth = await authenticateUser("oauthcheck@nova.test", "OAuth Tester");
+    const auth = await authenticateUser("oauthcheck@weresume.test", "OAuth Tester");
     const badRedirect = await request(app)
       .post("/api/v1/integrations/github/connect")
       .set("Authorization", `Bearer ${auth.accessToken}`)
@@ -352,7 +352,7 @@ describe("Nova API End-to-End Flow & Security", () => {
   });
 
   it("syncs all live connected profiles and rebuilds the active resume version in one click", async () => {
-    const auth = await authenticateUser("oneclick@nova.test", "One Click Builder");
+    const auth = await authenticateUser("oneclick@weresume.test", "One Click Builder");
 
     let repoCallCount = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { env } from "../config/env.js";
 import { getStore } from "../db/index.js";
-import { SupabaseNovaStore } from "../db/supabaseStore.js";
+import { SupabaseWeResumeStore } from "../db/supabaseStore.js";
 
 export interface AuthContext {
   userId: string;
@@ -80,7 +80,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   const store = getStore();
 
   try {
-    if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+    if (env.databaseMode === "supabase" && store instanceof SupabaseWeResumeStore) {
       const { data, error } = await store.getAdminClient().auth.getUser(token);
       if (error || !data.user) {
         res.status(401).json({ error: "Invalid or expired session token." });

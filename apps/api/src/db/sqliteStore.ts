@@ -42,7 +42,7 @@ import type {
   JobProviderSource,
   JobRemoteType,
   KnowledgeNodeRecord,
-  NovaStore,
+  WeResumeStore,
   OAuthStateRecord,
   ProfileImportJobRecord,
   ProfileImportRecordRow,
@@ -67,7 +67,7 @@ function uuid(): string {
   return crypto.randomUUID();
 }
 
-export class SqliteNovaStore implements NovaStore {
+export class SqliteWeResumeStore implements WeResumeStore {
   private db: DatabaseSync;
 
   constructor(dbPath: string) {

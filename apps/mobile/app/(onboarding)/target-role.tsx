@@ -17,7 +17,7 @@ import { novaColors, novaFonts, novaRadii } from "../../src/theme/tokens";
 
 export default function TargetRoleOnboardingScreen() {
   const router = useRouter();
-  const { user, setUser } = useAuthStore();
+  const { user, setUser, setVerifiedProfile } = useAuthStore();
 
   const [step, setStep] = useState<number>(Math.max(2, Math.min(6, user?.onboardingStep ?? 2)));
   const [fullName, setFullName] = useState(user?.fullName ?? "");
@@ -153,7 +153,7 @@ export default function TargetRoleOnboardingScreen() {
       if (connectedCount > 0) {
         await novaApi.syncAndBuildResume({ targetRole: headline }).catch(() => {});
       }
-      setUser(res.profile);
+      await setVerifiedProfile(res.profile);
       router.replace("/(tabs)");
     } catch (err) {
       if (isNetworkError(err) && isSupabaseConfigured()) {
@@ -164,7 +164,7 @@ export default function TargetRoleOnboardingScreen() {
             onboardingStep: 6,
             onboardingCompleted: true,
           });
-          setUser(savedProfile);
+          await setVerifiedProfile(savedProfile);
           router.replace("/(tabs)");
           return;
         } catch (sbErr) {
@@ -214,7 +214,7 @@ export default function TargetRoleOnboardingScreen() {
 
       {step >= 5 ? (
         <>
-          <PrimaryButton title="Open weResume dashboard" onPress={finishOnboarding} loading={saving} />
+          <PrimaryButton title="Open WeResume dashboard" onPress={finishOnboarding} loading={saving} />
           <SecondaryButton title="Edit preferences" onPress={() => setStep(2)} />
         </>
       ) : null}
@@ -229,7 +229,7 @@ export default function TargetRoleOnboardingScreen() {
         <>
           <NovaHeadline>Where do you want to go?</NovaHeadline>
           <NovaSubtitle>
-            Choose a target role and experience level. weResume will use this to make your resume and insights relevant.
+            Choose a target role and experience level. WeResume will use this to make your resume and insights relevant.
           </NovaSubtitle>
 
           <NovaCard>
@@ -372,7 +372,7 @@ export default function TargetRoleOnboardingScreen() {
         <>
           <NovaHeadline>Review your initial profile</NovaHeadline>
           <NovaSubtitle>
-            Here is what weResume fetched and set up for you. All synced platforms stay up to date automatically.
+            Here is what WeResume fetched and set up for you. All synced platforms stay up to date automatically.
           </NovaSubtitle>
 
           <NovaCard>

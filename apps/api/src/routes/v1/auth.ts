@@ -4,7 +4,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { getStore } from "../../db/index.js";
-import { SupabaseNovaStore } from "../../db/supabaseStore.js";
+import { SupabaseWeResumeStore } from "../../db/supabaseStore.js";
 import { generateOAuthState, generateOidcNonce, generatePkcePair } from "../../lib/crypto.js";
 import { createTimeoutFetch } from "../../lib/httpTimeout.js";
 import {
@@ -53,7 +53,7 @@ function createAnonSupabaseClient() {
 }
 
 async function issueSupabaseSessionForVerifiedEmail(
-  store: SupabaseNovaStore,
+  store: SupabaseWeResumeStore,
   email: string,
   fullName?: string | null,
   avatarUrl?: string | null,
@@ -137,7 +137,7 @@ router.post("/email/request-otp", validateBody(emailOtpRequestSchema), async (re
       throw new AppError(400, "Invalid emailRedirectTo URI.");
     }
 
-    if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+    if (env.databaseMode === "supabase" && store instanceof SupabaseWeResumeStore) {
       const client = createAnonSupabaseClient();
       const { error } = await client.auth.signInWithOtp({
         email: email.trim().toLowerCase(),
@@ -176,7 +176,7 @@ router.post("/email/verify-otp", validateBody(emailOtpVerifySchema), async (req,
     const { email, code, fullName } = req.body as z.infer<typeof emailOtpVerifySchema>;
     const store = getStore();
 
-    if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+    if (env.databaseMode === "supabase" && store instanceof SupabaseWeResumeStore) {
       const client = createAnonSupabaseClient();
       const { data, error } = await client.auth.verifyOtp({
         email: email.trim().toLowerCase(),
@@ -224,7 +224,7 @@ router.post("/refresh", validateBody(refreshSchema), async (req, res, next) => {
     const { refreshToken } = req.body as z.infer<typeof refreshSchema>;
     const store = getStore();
 
-    if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+    if (env.databaseMode === "supabase" && store instanceof SupabaseWeResumeStore) {
       const client = createAnonSupabaseClient();
       const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken });
       if (error || !data.session || !data.user) {
@@ -301,7 +301,7 @@ export async function completeLinkedInAuthWithSavedState(params: {
   let refreshToken: string | undefined;
   let userProfile;
 
-  if (env.databaseMode === "supabase" && store instanceof SupabaseNovaStore) {
+  if (env.databaseMode === "supabase" && store instanceof SupabaseWeResumeStore) {
     const issued = await issueSupabaseSessionForVerifiedEmail(
       store,
       resolvedEmail,

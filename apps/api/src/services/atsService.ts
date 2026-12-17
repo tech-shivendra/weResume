@@ -13,7 +13,7 @@ export async function extractPdfText(buffer: Buffer): Promise<string> {
   const data = await pdfParse(new Uint8Array(buffer));
   const clean = (data.text || "").trim();
   if (clean.length < 20) {
-    throw new AppError(400, "Could not extract readable text from this PDF. Try a text-based PDF or select an existing weResume resume.");
+    throw new AppError(400, "Could not extract readable text from this PDF. Try a text-based PDF or select an existing WeResume resume.");
   }
   return clean;
 }
@@ -67,7 +67,7 @@ export async function runAtsAnalysis(
         contents: `JOB DESCRIPTION:\n${input.jobDescription.slice(0, 6000)}\n\nRESUME:\n${resumeText.slice(0, 8000)}\n\nBASELINE HEURISTIC:\n${JSON.stringify(result)}`,
         config: {
           systemInstruction:
-            "You are weResume ATS Evaluator (prompt v1). Compare the resume text against the job description. Never claim to reproduce an employer's proprietary ATS. Never invent facts not in the resume. Return strict JSON matching: { recommendations: [{ title, reason, suggestedBullet, section }], weakOrUnsupportedClaims: string[] }.",
+            "You are WeResume ATS Evaluator (prompt v1). Compare the resume text against the job description. Never claim to reproduce an employer's proprietary ATS. Never invent facts not in the resume. Return strict JSON matching: { recommendations: [{ title, reason, suggestedBullet, section }], weakOrUnsupportedClaims: string[] }.",
           temperature: 0.2,
           responseMimeType: "application/json",
         },
